@@ -45,7 +45,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
 .loc-area .status{white-space:pre-wrap}.loc-area details{min-width:0;overflow-wrap:anywhere}
 .loc-pending-line{white-space:pre-wrap}.loc-diff-current{background:#D7EFDC}
 .loc-diff-excel{background:#F7E1BB}.loc-diff-current,.loc-diff-excel{border-radius:3px}
-.loc-capacity-error{background:#FDE8E7;border-radius:5px;padding:6px 8px}
+.loc-capacity-error,.loc-diff-error{background:#FDE8E8;color:#B71C1C;border-radius:5px}.loc-capacity-error{padding:6px 8px}
 .control.loc-confirm-pending{background:#2E7D32;color:#fff;border-color:#2E7D32}
 .loc-area p{white-space:pre-wrap;overflow-wrap:anywhere}
 .loc-row{padding:4px 0;border-top:1px solid #e5edf2;min-width:0}
@@ -910,6 +910,56 @@ function setAdminStatus(element, text, state = 'idle') {
   }
   globalThis.IxLocalizationExcel = {exportWorkbook,importWorkbook};
 })();
+</script><script>((root) => {
+  const manual = ['待處理','待校對','空白','只有控制碼','原譯相同','日文假名','同原文有多譯'];
+  const hard = ['控制碼異常','缺字','字槽不足','超出容量','姓名圖片異常','資料完整性','其他建置異常'];
+  const visible = text => text.replace(/\{[0-9A-F]{2}\}/g,'').trim();
+  const kana = /[\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fd-\u30ff\uff66-\uff9f]/u;
+  const value = (record,edits) => edits[record.id] ?? record.baselineText;
+
+  function variants(records,edits,source) {
+    const index = new Map();
+    for (const record of records) {
+      const ja=record.ja, text=value(record,edits);
+      if (typeof ja!=='string'||!ja.trim()||(source!==undefined&&source!==ja)||!visible(text)) continue;
+      if (!index.has(ja)) index.set(ja,new Map());
+      const options=index.get(ja);
+      if (!options.has(text)) options.set(text,[]);
+      options.get(text).push(record.id);
+    }
+    return index;
+  }
+
+  function signature(type,record,text,options) {
+    return type==='同原文有多譯' ? JSON.stringify([...options || []].map(([t,ids])=>[t,[...ids].sort()]).sort(
+      ([a],[b])=>a<b?-1:a>b?1:0)) : text;
+  }
+
+  function reason(type,record,text,options,pending,review) {
+    switch(type) {
+      case '待處理': return pending ? (pending.reasons || []).join('；') || 'Ni.xlsx 匯入差異' : '';
+      case '待校對': return review ? '人工標記為待校對' : '';
+      case '空白': return !text.trim() ? '譯文留白' : '';
+      case '只有控制碼': return text.trim()&&!visible(text) ? '只有控制碼，沒有可見文字' : '';
+      case '原譯相同': return visible(text)&&record.ja===text ? '原文與譯文一致' : '';
+      case '日文假名': return kana.test(visible(text)) ? '譯文包含日文假名' : '';
+      case '同原文有多譯': return visible(text)&&options?.size>1 ? '同一原文有 '+options.size+' 種譯文' : '';
+      default: return '';
+    }
+  }
+
+  function current(history,type,record,text,options) {
+    const latest=history?.[type]?.[0];
+    return latest&&latest.status!=='cancelled'&&latest.signature===signature(type,record,text,options) ? latest : null;
+  }
+
+  function issueType(message) {
+    return message.includes('字形槽')?'字槽不足':message.includes('字形')?'缺字':
+      message.includes('姓名圖片')?'姓名圖片異常':/容量.+bytes/i.test(message)?'超出容量':
+      /控制碼|固定欄位|數值預留/.test(message)?'控制碼異常':'其他建置異常';
+  }
+  root.IxLocalizationChecks={manual,hard,visible,kana,value,variants,signature,reason,current,issueType};
+})(globalThis);
 </script><script>(() => {
   'use strict';
   const make = (tag,text) => {
@@ -920,9 +970,10 @@ function setAdminStatus(element, text, state = 'idle') {
   const categories = {
     event:'劇情對話', voice:'角色敵人', equipment:'道具裝備', battle:'技能戰鬥', menu:'系統選單', namecard:'人物介紹',
   };
-  const checks = ['待處理','待校對','已加書籤','空白','只有控制碼','控制碼異常','缺字','字槽不足','超出容量','姓名圖片異常','原譯相同','日文假名','同原文有多譯','資料完整性','其他建置異常','已忽略'];
-  const textWithoutCodes = text => text.replace(/\{[0-9A-F]{2}\}/g,'').trim();
-  function appendDiff(parent, labels, current, excel) {
+  const checks = ['待處理','待校對','已加書籤','空白','只有控制碼','控制碼異常','缺字','字槽不足','超出容量','姓名圖片異常','原譯相同','日文假名','同原文有多譯','資料完整性','其他建置異常','已處理','已忽略'];
+  const review = globalThis.IxLocalizationChecks;
+  const textWithoutCodes = review.visible;
+  function appendDiff(parent, labels, current, excel, colors=['loc-diff-current','loc-diff-excel']) {
     const units=text=>text.match(/\{[0-9A-F]{2}\}|[\s\S]/gu)||[];
     const a=units(current), b=units(excel);
     const lengths=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
@@ -943,13 +994,20 @@ function setAdminStatus(element, text, state = 'idle') {
         const text=sequence.slice(start,end).join('');
         if(same)line.append(text);
         else {
-          const span=make('span',text);span.className=side?'loc-diff-excel':'loc-diff-current';
+          const span=make('span',text);span.className=colors[side];
           line.append(span);
         }
         start=end;
       }
       parent.append(line);
     });
+  }
+  function highlight(parent,text,test,color) {
+    const pieces=String(text).match(/\{[0-9A-F]{2}\}|[\s\S]/gu)||[];
+    for(const token of pieces) {
+      if(!test(token)){parent.append(token);continue;}
+      const span=make('span',token);span.className=color;parent.append(span);
+    }
   }
   const draftClone = value => JSON.parse(JSON.stringify(value));
   const def = {mode:'all', category:'全部類型', check:'待處理', q:'', size:100, page:1, row:'', language:'both', density:'tight', sort:'original',
@@ -974,12 +1032,15 @@ function setAdminStatus(element, text, state = 'idle') {
   function mount(panel, backupsPanel, api) {
     const $ = id=>panel.querySelector('#loc-'+id);
     const compiler=globalThis.WS2LocalizationPOC;
-    let state, draft, savedDraft, reading = {...def}, records, filtered=[], byID, stats, groups, openID, busy=false, dirty=false;
-    let suspended=null, retainOnReset=false;
+    let state, draft, savedDraft, reading = {...def}, records, filtered=[], byID, stats, groups, variants, liveVariants, problems, openID, busy=false, dirty=false;
+    let suspended=null, retainOnReset=false, linkedRow=null;
     let generation=0, searchTimer, readingTimer, inspectTimer;
     const value = r=>draft.edits[r.id]??r.baselineText;
     const liveValue = r=>state.liveEdits[r.id]??r.baselineText;
-    const unresolved = id=>state.pending[id]&&!state.pendingResolved?.[id];
+    const history = id=>state.reviews?.[id]||{};
+    const unresolved = id=>state.pending[id]&&(history(id)['待處理']
+      ? !review.current(history(id),'待處理',byID[id],liveValue(byID[id]))
+      : !state.pendingResolved?.[id]);
     const flags = id=>draft.flags[id]??{};
     const status = (text,state)=>{
       setAdminStatus($('status'),text,state);
@@ -1015,38 +1076,40 @@ function setAdminStatus(element, text, state = 'idle') {
         }
       } finally { if (attempt===generation) { busy=false;panel.inert=false;backupsPanel.inert=false; } }
     }
-    function report() {
-      stats=compiler.inspect(state.catalog,draft.edits);
-      groups=Object.fromEntries(checks.map(name=>[name,[]]));
-      const variants=new Map();
-      for (const record of records) {
-        const id=record.id, text=value(record), visible=textWithoutCodes(text);
-        if (unresolved(id)) groups['待處理'].push(id);
-        if (flags(id).review) groups['待校對'].push(id);
-        if (flags(id).bookmark) groups['已加書籤'].push(id);
-        if (flags(id).ignore) groups['已忽略'].push(id);
-        else {
-          if (!text.trim()) groups['空白'].push(id);
-          else if (!visible) groups['只有控制碼'].push(id);
-          if (visible && record.ja===text) groups['原譯相同'].push(id);
-          if (/[\u3040-\u30ff]/.test(visible)) groups['日文假名'].push(id);
+    const reason = (type,record,live=false) => review.reason(type,record,live?liveValue(record):value(record),
+      (live?liveVariants:variants).get(record.ja),unresolved(record.id)&&state.pending[record.id],flags(record.id).review);
+    const effective = (type,record) => review.current(history(record.id),type,record,value(record),variants.get(record.ja));
+    const issueList = id => problems.get(id)||[];
+    function report(rebuild=true) {
+      if(rebuild) {
+        stats=compiler.inspect(state.catalog,draft.edits);
+        variants=review.variants(records,draft.edits);
+        liveVariants=review.variants(records,state.liveEdits);
+        problems=new Map();
+        for(const issue of stats.issues) {
+          const type=review.issueType(issue.message);
+          const ids=issue.id?[issue.id]:Object.keys(draft.edits).filter(key=>
+            type!=='字槽不足'||stats.added.some(char=>draft.edits[key].includes(char)));
+          for(const id of ids) {
+            if(!problems.has(id))problems.set(id,[]);
+            problems.get(id).push({...issue,type});
+          }
         }
-        if (record.ja.trim() && visible) {
-          if(!variants.has(record.ja)) variants.set(record.ja,new Map());
-          const options=variants.get(record.ja);
-          if(!options.has(text))options.set(text,[]);
-          options.get(text).push(id);
+      }
+      groups=Object.fromEntries(checks.map(name=>[name,[]]));
+      for (const record of records) {
+        const id=record.id;
+        const events=Object.values(history(id)).flat();
+        if(events.some(entry=>entry.status==='done')||state.pendingResolved?.[id])groups['已處理'].push(id);
+        if (flags(id).bookmark) groups['已加書籤'].push(id);
+        if(flags(id).ignore||review.manual.some(type=>effective(type,record)?.status==='ignored'))groups['已忽略'].push(id);
+        for(const type of review.manual) {
+          if(!reason(type,record)&&!reason(type,record,true))continue;
+          if(effective(type,record)||flags(id).ignore&&!['待處理','待校對'].includes(type))continue;
+          groups[type].push(id);
         }
         if (state.catalog.records[id]?.id!==id || typeof record.ja!=='string') groups['資料完整性'].push(id);
-      }
-      for (const options of variants.values()) if (options.size>1) {
-        for (const ids of options.values()) groups['同原文有多譯'].push(...ids.filter(id=>!flags(id).ignore));
-      }
-      for (const {id,message} of stats.issues) {
-        const name=message.includes('字形槽')?'字槽不足':message.includes('字形')?'缺字':
-          message.includes('姓名圖片')?'姓名圖片異常':/容量.+bytes/i.test(message)?'超出容量':
-          /控制碼|固定欄位|數值預留/.test(message)?'控制碼異常':'其他建置異常';
-        groups[name].push(...(id?[id]:Object.keys(draft.edits).filter(key=>stats.added.some(char=>draft.edits[key].includes(char)))));
+        for(const issue of issueList(id))groups[issue.type].push(id);
       }
       for (const name of checks) groups[name]=[...new Set(groups[name])];
       $('glyph').textContent='額外字槽 '+stats.required+' / '+stats.available+'，剩餘 '+Math.max(0,stats.available-stats.required)+
@@ -1064,7 +1127,7 @@ function setAdminStatus(element, text, state = 'idle') {
       const use = used===null?'無法編碼':used+' / '+limit+' Bytes，'+(used>limit?'超出 '+(used-limit):'剩餘 '+(limit-used))+' Bytes';
       return use+'｜'+(warnings.length?warnings.join('；'):'控制碼及容量通過');
     }
-    function pendingDetail(record,flagBar) {
+    function pendingDetail(record) {
       const id=record.id, issue=state.pending[id], resolved=state.pendingResolved?.[id];
       const detail=make('details');detail.open=!resolved;
       detail.append(make('summary',resolved?'Ni.xlsx 已處理紀錄':'Ni.xlsx 待處理'));
@@ -1085,30 +1148,145 @@ function setAdminStatus(element, text, state = 'idle') {
       if(resolved){
         detail.append(make('p',(resolved.method==='retained'?'確認保留正式譯文':'以新譯文發布')+
           ' · 版本 '+resolved.version+' · '+new Date(resolved.at).toLocaleString('zh-TW')));
-        return {detail};
       }
-      const progress=make('small');progress.className='context';detail.append(progress);
-      const update=()=>{progress.textContent=value(record)!==liveValue(record)&&!stats.issues.length?
-        '已處理，待發布。':'';};
-      update();
-      const confirm=command('確認已處理',async event=>{
-        const discard=value(record)!==formal||(savedDraft.edits[id]??record.baselineText)!==formal;
-        if(discard&&!await api.ask('此筆有尚未發布的譯文。選擇「確認」會取消該筆修改並保留正式譯文。要保留修改，請取消後先儲存草稿。',event.currentTarget))return;
-        await task(async()=>{
-          Object.assign(state,await save('confirmPending',{id,discard}));
-          for(const target of [draft,savedDraft]){
-            if(formal===record.baselineText)delete target.edits[id];
-            else target.edits[id]=formal;
+      return detail;
+    }
+    function changeReview(type,record,operation) {
+      const id=record.id, text=liveValue(record);
+      if(operation!=='cancel') {
+        if(value(record)!==text||(savedDraft.edits[id]??record.baselineText)!==text) {
+          status('這筆譯文尚未發布。請先套用並發布，或取消這次確認以保留修改。','error');
+          return;
+        }
+        if(type==='待校對'&&!savedDraft.flags[id]?.review) {
+          status('請先儲存待校對標記，再確認處理。','error');return;
+        }
+        if(stats.issues.length||issueList(id).length) {
+          status('必要建置檢查未通過，請先修正。','error');return;
+        }
+      }
+      const order=filtered.map(item=>item.id), index=order.indexOf(id);
+      const check=reading.check;
+      return task(async()=>{
+        const signature=review.signature(type,record,text,liveVariants.get(record.ja));
+        const result=await save('reviewCheck',{id,type,operation,text,signature});
+        state.rev=result.rev;
+        const entries=((state.reviews??={})[id]??={})[type]??=[];
+        entries.unshift(result.review);
+        if(type==='待校對'&&(operation==='confirm'||operation==='cancel')) {
+          for(const target of [draft,savedDraft]) {
+            const next=target.flags[id]??={};
+            if(result.flags.review)next.review=true;
+            else delete next.review;
+            if(!Object.values(next).some(Boolean))delete target.flags[id];
           }
-          const changed=Object.keys({...draft.edits,...savedDraft.edits})
-            .some(key=>draft.edits[key]!==savedDraft.edits[key]);
-          const flagsChanged=JSON.stringify(draft.flags)!==JSON.stringify(savedDraft.flags);
-          setDirty(changed||flagsChanged);
-          report();render();displayBackups();status('已確認處理，保留正式譯文。','success');
-        });
+        }
+        setDirty(JSON.stringify(draft)!==JSON.stringify(savedDraft));
+        report(false);
+        openID=null;reading.row='';
+        render();
+        // Retain the current filter and move to the closest surviving row.
+        const remaining=new Set(filtered.map(item=>item.id));
+        const next=order.slice(index+1).find(key=>remaining.has(key))??order.slice(0,index).reverse().find(key=>remaining.has(key));
+        if(next)goRow(byID[next]);
+        else if(filtered.length)goRow(filtered[Math.min(Math.max(index,0),filtered.length-1)]);
+        else scheduledReading();
+        if(!groups[check].length&&operation!=='cancel')status('已全部處理完成','success');
+        else status(operation==='cancel'?'已取消並重新檢查。':operation==='ignore'?'已保存忽略狀態。':'已確認處理，保留正式譯文。','success');
       });
-      confirm.classList.add('loc-confirm-pending');flagBar.append(confirm);
-      return {detail,update};
+    }
+
+    function checkDetail(record,details,buttons) {
+      const id=record.id, text=value(record), type=reading.mode==='check'?reading.check:null;
+      details.replaceChildren();
+      buttons.replaceChildren();
+      if(state.pending[id]&&(!type||type==='待處理'||type==='已處理'))details.append(pendingDetail(record));
+      const warning=issueList(id);
+      for(const issue of warning) {
+        if(!type||issue.type===type||review.manual.includes(type)) {
+          const row=make('p',issue.message);row.className='loc-capacity-error';details.append(row);
+        }
+      }
+      if(type==='已處理'||type==='已忽略') {
+        for(const name of review.manual) {
+          const list=history(id)[name]||[];
+          const legacy=name==='待處理'&&!list.length?state.pendingResolved?.[id]:null;
+          const entries=type==='已處理'?[...list,...(legacy?[{...legacy,status:'done',reason:(state.pending[id]?.reasons||[]).join('；')}]:[])]:
+            list.filter(entry=>entry.status==='ignored');
+          if(!entries.length) continue;
+          const section=make('details');section.open=true;
+          section.append(make('summary',name));
+          for(const item of entries) {
+            const method={published:'修正並發布',retained:'確認保留正式譯文'}[item.method]||item.method;
+            const line=make('p',method+' · 版本 '+item.version+' · '+new Date(item.at).toLocaleString('zh-TW')+
+              '\n'+(item.reason||'')+'\n'+(item.text||'（空白）'));
+            line.className='loc-pending-line';section.append(line);
+          }
+          const active=list[0]||legacy;
+          if(active&&(type==='已處理'?(active.status==='done'||active===legacy):active.status==='ignored')) {
+            section.append(command(type==='已處理'?'取消已處理':'取消忽略',()=>changeReview(name,record,'cancel')));
+          }
+          details.append(section);
+        }
+        return;
+      }
+      if(type==='待校對') {
+        details.append(make('p','人工標記為待校對。'));
+        if(text!==liveValue(record))appendDiff(details,['目前正式譯文','草稿譯文'],liveValue(record),text);
+      } else if(type==='空白') {
+        const line=make('p','（空白譯文）');line.className='loc-capacity-error';details.append(line);
+      } else if(type==='只有控制碼'||type==='原譯相同'||type==='日文假名') {
+        if(type==='原譯相同')details.append(make('p','原文與譯文一致'));
+        if(type==='只有控制碼')details.append(make('p','只有控制碼，沒有可見文字。'));
+        const line=make('p');line.className='loc-pending-line';
+        highlight(line,type==='原譯相同'?'原文：'+record.ja+'\n譯文：'+text:text,
+          type==='日文假名'?t=>review.kana.test(t):type==='只有控制碼'?t=>t.startsWith('{'):()=>true,'loc-diff-excel');
+        details.append(line);
+      } else if(type==='同原文有多譯') {
+        details.append(make('p','日文原文：'+record.ja));
+        const options=variants.get(record.ja);
+        for(const [other,ids] of options||[]) {
+          if(other!==text)appendDiff(details,['目前譯文','其他譯文'],text,other);
+          else details.append(make('p','目前譯文：'+text));
+          const row=make('p',ids.length+' 筆 · ');
+          for(const key of ids)if(key!==id){
+            row.append(command(key,()=>{
+              const target=byID[key];
+              goRow(target);
+            }));
+          }else row.append(key+' ');
+          details.append(row);
+        }
+      } else if(type==='控制碼異常') {
+        const codes=t=>(t.match(/\{[0-9A-F]{2}\}|\n/g)||[]).join(' ');
+        appendDiff(details,['原有控制碼／換行','目前控制碼／換行'],codes(record.baselineText),codes(text),['loc-diff-error','loc-diff-error']);
+      } else if(type==='缺字') {
+        const missing=stats.missing.filter(item=>item.ids.includes(id)).map(item=>item.char);
+        const line=make('p');highlight(line,text,t=>missing.includes(t),'loc-diff-error');details.append(line);
+      } else if(type==='字槽不足') {
+        const line=make('p','需要 '+stats.required+' 槽｜可用 '+stats.available+' 槽｜超出 '+Math.max(0,stats.required-stats.available)+
+          ' 槽｜新增字形：'+stats.added.join('、'));line.className='loc-capacity-error';details.append(line);
+      } else if(type==='超出容量') {
+        const metric=stats.metrics[id];
+        if(metric?.used!=null) {
+          const line=make('p','需要 '+metric.used+' Bytes｜原有容量 '+metric.capacity+' Bytes｜超出 '+Math.max(0,metric.used-metric.capacity)+' Bytes');
+          line.className='loc-capacity-error';details.append(line);
+        }
+      } else if(type==='資料完整性') {
+        const line=make('p','文字 ID 或原文欄位與漢化主資料不符：'+id);
+        line.className='loc-capacity-error';details.append(line);
+      }
+      const selected=type|| (unresolved(id)?'待處理':null);
+      if(!review.manual.includes(selected))return;
+      const staged=!stats.issues.length&&text!==liveValue(record)&&
+        (selected==='待處理'||(!reason(selected,record)&&reason(selected,record,true)));
+      if(staged)details.append(make('p','已處理，待發布。'));
+      const confirm=command('確認已處理',()=>changeReview(selected,record,'confirm'));
+      confirm.classList.add('loc-confirm-pending');
+      confirm.disabled=Boolean(stats.issues.length);
+      const ignore=command('忽略此檢查項目',()=>changeReview(selected,record,'ignore'));
+      ignore.disabled=confirm.disabled;
+      buttons.append(confirm,ignore);
     }
     function edit(record, row) {
       const id=record.id;
@@ -1121,7 +1299,7 @@ function setAdminStatus(element, text, state = 'idle') {
       function toggle(name,label) {
         const b=command(label,()=>{
           const f=draft.flags[id]??={};f[name]=!f[name];
-          setDirty(true);b.setAttribute('aria-pressed',String(f[name]));report();
+          setDirty(true);b.setAttribute('aria-pressed',String(f[name]));report(false);updateDetail();
         });
         b.setAttribute('aria-pressed',String(Boolean(flags(id)[name])));
         return b;
@@ -1139,23 +1317,31 @@ function setAdminStatus(element, text, state = 'idle') {
       const showLog=command('讀取已發布修改紀錄',()=>task(async()=>{
         const history=await api.rpc('textHistory',{id});
         log.replaceChildren(...history.map(entry=>make('p','版本 '+entry.version+' · '+entry.date+'\n'+entry.text)));
+        if (reading.mode==='check'&&reading.check==='待校對'&&history.length>1)
+          appendDiff(log,['前次發布譯文','目前正式譯文'],history[1].text,liveValue(record));
         if (!history.length) log.textContent='尚無已發布的變更。';
       }));
       context.append(showLog,log);
-      const pending=state.pending[id]?pendingDetail(record,flagBar):null;
-      if(pending)row.append(pending.detail);
+      const details=make('div'), reviewButtons=make('div');reviewButtons.className='row';
+      const updateDetail=()=>checkDetail(record,details,reviewButtons);
+      updateDetail();
+      row.append(details);
       if (record.locked) row.append(make('p',record.locked));
-      row.append(area,cap,flagBar,context);
+      row.append(area,cap,flagBar,reviewButtons,context);
       area.oninput=()=>{
         if (area.value===record.baselineText) delete draft.edits[id];
         else draft.edits[id]=area.value;
         setDirty(true);cap.textContent=capacity(record);
-        clearTimeout(inspectTimer);inspectTimer=setTimeout(()=>{report();cap.textContent=capacity(record);pending?.update?.();},200);
+        clearTimeout(inspectTimer);inspectTimer=setTimeout(()=>{report();cap.textContent=capacity(record);updateDetail();
+          if(reading.mode==='check')$('pages').textContent='／'+Math.max(1,Math.ceil(groups[reading.check].length/reading.size))+
+            ' 頁 · '+groups[reading.check].length+' 筆';},200);
       };
     }
     function goRow(record) {
       if (!record) return;
-      reading.page=Math.floor(filtered.indexOf(record)/reading.size)+1;
+      const index=filtered.indexOf(record);
+      if(index>=0) reading.page=Math.floor(index/reading.size)+1;
+      linkedRow=index<0?record.id:null;
       openID=record.id;reading.row=record.id;
       render(false);
       const target=$('list').querySelector('[data-id="'+CSS.escape(record.id)+'"]');
@@ -1180,7 +1366,9 @@ function setAdminStatus(element, text, state = 'idle') {
       $('check-label').hidden=reading.mode!=='check';
       $('story-order').hidden=reading.mode!=='story';
       const rows=document.createDocumentFragment();
-      for (const record of filtered.slice((reading.page-1)*reading.size,reading.page*reading.size)) {
+      const visible=filtered.slice((reading.page-1)*reading.size,reading.page*reading.size);
+      if(openID&&openID===linkedRow&&!filtered.includes(byID[openID]))visible.unshift(byID[openID]);
+      for (const record of visible) {
         const row=make('article');row.dataset.id=record.id;row.className='loc-row';
         const meta=[];
         if (reading.ids) meta.push(record.id);
@@ -1202,7 +1390,7 @@ function setAdminStatus(element, text, state = 'idle') {
       }
       $('list').replaceChildren(rows);
       if (openID) $('list').querySelector('textarea')?.focus({preventScroll:true});
-      if (!filtered.length) $('list').textContent='沒有符合條件的文本。';
+      if (!visible.length) $('list').textContent='沒有符合條件的文本。';
       $('list').dataset.density=reading.density;$('list').dataset.mode=reading.mode;
     }
     function displayBackups() {
