@@ -13,7 +13,9 @@ nav button:hover{background:#dbe6ed}
 .row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}.row label{display:grid;gap:3px}
 .control,.field input,.field textarea,.row input,.row select{border:1px solid #bdcfdf;border-radius:6px;padding:7px 10px;background:white}
 .control{min-height:34px}.control.primary{background:#245c91;color:white;border-color:#245c91}
-.status{color:#526b7d;margin:12px 0;overflow-wrap:anywhere}.status.error{color:#b3261e}
+.status{margin:12px 0;overflow-wrap:anywhere}.status-idle{color:#526b7d}
+.status-running{color:#D32F2F}.status-success{color:#2E7D32}.status-error{color:#B71C1C}
+.status-error::before{content:"✕ "}
 .filters{align-items:end}.filters label{min-width:0}.filters select,.filters input{min-width:0;max-width:100%;width:100%}
 .filters label:nth-child(2){flex:1 1 170px}.filters label:last-of-type{flex:1 1 120px}
 .save-actions{display:inline-flex;gap:8px;max-width:100%}.save-actions button{white-space:nowrap;min-height:38px}
@@ -51,7 +53,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
 #loc-page{width:5.5em}
 @media(max-width:600px){.loc-row textarea{font-size:16px}.loc-area .row input[type=file]{width:100%}}
 </style></head><body>
-<div id="locked" class="status" role="status">請從左側目錄登入管理室。</div>
+<div id="locked" class="status status-idle" role="status">請從左側目錄登入管理室。</div>
 <div id="app" hidden>
   <nav role="tablist" aria-label="管理室功能">
     <button type="button" role="tab" data-tab="text" aria-selected="true">文字管理</button>
@@ -70,12 +72,12 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
         <button id="update" type="button" class="control update">儲存並更新</button>
       </div>
     </div>
-    <p id="status" class="status" role="status"></p>
+    <p id="status" class="status status-idle" role="status"></p>
     <p id="scope" class="context"></p>
     <div id="fields"></div>
     <section id="localization" class="loc-area" hidden>
       <h3>仙界伝弐</h3>
-      <p id="loc-status" class="status" role="status"></p>
+      <p id="loc-status" class="status status-idle" role="status"></p>
       <div id="loc-setup" hidden>
         <label>首次設定資料<input id="loc-initial" type="file" accept=".json"></label>
         <button id="loc-initialize" class="control">初始化漢化資料</button>
@@ -154,6 +156,13 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
   </form>
 </dialog>
 <iframe id="bridge" title="管理資料連線" hidden></iframe>
+<script>
+function setAdminStatus(element, text, state = 'idle') {
+  element.classList.remove('status-running','status-success','status-error','status-idle');
+  element.classList.add('status-'+state);
+  element.textContent = text;
+}
+</script>
 <script>globalThis.FengshenConfig={"bridgeUrl":"https://script.google.com/macros/s/AKfycbxxDXo1Uw5bFdszlPlin_nEJJ6FKM0nHovrgFv68zaPu7efIzcqyT9wEnYAFZjvVYQ-/exec","loginUrl":"https://script.google.com/macros/s/AKfycbzIEJMsy-X_zs30xnh8VMw9HataQGLifAydBFieJt43_S8IzdfoaRn36OsK1gyiYF6w/exec"};
 </script><script>(() => {
   'use strict';
@@ -937,10 +946,10 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     let generation=0, searchTimer, readingTimer, inspectTimer;
     const value = r=>draft.edits[r.id]??r.baselineText;
     const flags = id=>draft.flags[id]??{};
-    const status = (text,error=false)=>{
-      $('status').textContent=text; $('status').classList.toggle('error',error);
+    const status = (text,state)=>{
+      setAdminStatus($('status'),text,state);
       const backupStatus=backupsPanel.querySelector('[role=status]');
-      if(backupStatus){backupStatus.textContent=text;backupStatus.classList.toggle('error',error);}
+      if(backupStatus) setAdminStatus(backupStatus,text,state);
     };
     const command = (text,fn)=>{const b=make('button',text);b.type='button';b.className='control';b.onclick=fn;return b;};
     const save = (action,payload)=>api.rpc(action,{...payload,rev:state.rev});
@@ -949,15 +958,18 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
       const attempt=generation;
       clearTimeout(readingTimer);
       readingTimer=setTimeout(()=>{
-        if (state && attempt===generation) api.rpc('reading',{reading}).catch(error=>status(error.message,true));
+        if (state && attempt===generation) api.rpc('reading',{reading}).catch(error=>{
+          if (attempt===generation && !busy) status(error.message,'error');
+        });
       },550);
     }
-    async function task(fn) {
+    async function task(fn, message = '處理中……') {
       if (busy) return;
       busy=true; panel.inert=true; backupsPanel.inert=true;
       const attempt=generation;
+      status(message,'running');
       try { await fn(); } catch (error) {
-        if (attempt===generation) status(error.message,true);
+        if (attempt===generation) status(error.message,'error');
         if (error.message==='AUTH_REQUIRED') {
           if(dirty && state){suspended={rev:state.rev,draft:draftClone(draft)};retainOnReset=true;}
           api.expired();
@@ -1115,31 +1127,34 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     }
     function displayBackups() {
       backupsPanel.replaceChildren(make('h3','仙界伝弐漢化備份'));
-      const notice=make('p',$('status').textContent);notice.setAttribute('role','status');notice.className='status';
+      const notice=make('p',$('status').textContent);notice.setAttribute('role','status');notice.className=$('status').className;
       backupsPanel.append(notice);
       if (!state) {
         backupsPanel.append(command('載入漢化備份',()=>open(false)));return;
       }
-      backupsPanel.append(command('檢查完整性',()=>task(async()=>{await api.rpc('verify',{});status('漢化資料與備份核對完成。');})),
+      backupsPanel.append(command('檢查完整性',()=>task(async()=>{await api.rpc('verify',{});status('漢化資料與備份核對完成。','success');})),
         command('建立永久備份',async event=>{
           const label=await api.ask('備份目前漢化草稿與正式補丁？',event.currentTarget,{name:''});
           if (label===null) return;
           task(async()=>{
             if(dirty){Object.assign(state,await save('save',{draft}));setDirty(false);}
-            Object.assign(state,await save('backup',{label}));displayBackups();status('已建立永久備份。');
+            Object.assign(state,await save('backup',{label}));displayBackups();status('已建立永久備份。','success');
           });
         }));
       const list=make('div');
       for (const entry of state.backups) {
         const row=make('div');row.className='record';
         row.append(make('span',entry.label+' · '+(entry.kind==='permanent'?'永久':'自動')+' · 版本 '+entry.version+' · '+new Date(entry.createdAt).toLocaleString('zh-TW')));
-        row.append(command('下載完整備份',()=>task(async()=>download('仙界伝弐-漢化備份.json',JSON.stringify(await api.rpc('download',{key:entry.key})),'application/json'))),
+        row.append(command('下載完整備份',()=>task(async()=>{
+          download('仙界伝弐-漢化備份.json',JSON.stringify(await api.rpc('download',{key:entry.key})),'application/json');
+          status('備份檔已產生。','success');
+        })),
           command('回復',async event=>{
             if(!await api.ask('回復「'+entry.label+'」至正式版？目前草稿與正式版會先備份。',event.currentTarget))return;
             task(async()=>{
               if(dirty){Object.assign(state,await save('save',{draft}));setDirty(false);}
               const result=await save('restore',{key:entry.key,confirm:entry.key});
-              Object.assign(state,result);draft=draftClone(result.draft);report();render();displayBackups();status('已回復備份。');
+              Object.assign(state,result);draft=draftClone(result.draft);report();render();displayBackups();status('已回復備份。','success');
             });
           }));
         list.append(row);
@@ -1184,14 +1199,13 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
           if(entry.after===byID[entry.id].baselineText)delete next.edits[entry.id];else next.edits[entry.id]=entry.after;
         }
         Object.assign(state,await save(action,{before:draft,after:next}));
-        draft=next;setDirty(false);target.replaceChildren();report();render();displayBackups();status('已備份並儲存草稿。');
+        draft=next;setDirty(false);target.replaceChildren();report();render();displayBackups();status('已備份並儲存草稿。','success');
       })),command('取消',()=>target.replaceChildren()));
     }
     async function open(show=true) {
       if (state && show) { render(false);return; }
       if (state || busy) return;
       await task(async()=>{
-        status('載入仙界伝弐漢化資料…');
         const attempt=generation;
         let opened;
         try {
@@ -1227,18 +1241,18 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
           if(field) { if(field.type==='checkbox')field.checked=reading[key];else field.value=reading[key]; }
         }
         report();render();displayBackups();$('controls').hidden=false;
-        status('正式版本 '+state.version);
+        status('正式版本 '+state.version,'success');
         if(suspended){
           if(suspended.rev===state.rev){
             draft=suspended.draft;setDirty(true);report();render();
-            status('已帶回登入前尚未儲存的修改。');
+            status('已帶回登入前尚未儲存的修改。','success');
           } else {
             download('仙界伝弐-未儲存草稿.json',JSON.stringify(suspended.draft),'application/json');
-            status('其他裝置已更新草稿。已下載登入前的修改供你核對。',true);
+            status('其他裝置已更新草稿。已下載登入前的修改供你核對。','error');
           }
           suspended=null;
         }
-      });
+      },'載入仙界伝弐漢化資料…');
     }
     for (const key of ['mode','category','check','q','size','page','language','density','sort','ids','kinds','codes']) {
       const input=$(key);
@@ -1258,7 +1272,11 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     $('last').onclick=()=>{reading.page=Math.ceil(filtered.length/reading.size)||1;render(false);scheduledReading();};
     $('prev').onclick=()=>{reading.page--;render(false);scheduledReading();};
     $('next').onclick=()=>{reading.page++;render(false);scheduledReading();};
-    $('rescan').onclick=()=>{report();render();};
+    $('rescan').onclick=()=>task(async()=>{
+      await new Promise(resolve=>setTimeout(resolve,0));
+      report();render();
+      status('文本檢查完成。','success');
+    });
     $('repair').onclick=async event=>{
       if(!await api.ask('從獨立副本回復原始文字主資料？',event.currentTarget))return;
       let restored=false;
@@ -1274,33 +1292,34 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     };
     $('initialize').onclick=async event=>{
       const file=$('initial').files[0];
-      if(!file||file.size>12000000){status('請選取已驗證的私人初始化 JSON。',true);return;}
+      if(!file||file.size>12000000){status('請選取已驗證的私人初始化 JSON。','error');return;}
       if(!await api.ask('建立仙界伝弐的首次漢化資料庫？',event.currentTarget))return;
       let initialized=false;
       await task(async()=>{
-        status('正在核對並建立初始資料及永久備份…');
         const archive=new JSZip();
         archive.file('master.json',await file.arrayBuffer());
         const zip=await archive.generateAsync({type:'base64',compression:'DEFLATE'});
         await api.rpc('initialize',{zip,confirm:'初始化仙界伝弐'});
         $('setup').hidden=true;
         initialized=true;
-      });
+      },'正在核對並建立初始資料及永久備份…');
       if(initialized)await open();
     };
-    $('save').onclick=()=>task(async()=>{Object.assign(state,await save('save',{draft}));setDirty(false);status('草稿已儲存。');});
+    $('save').onclick=()=>task(async()=>{Object.assign(state,await save('save',{draft}));setDirty(false);status('草稿已儲存。','success');});
     $('update').onclick=()=>task(async()=>{
-      status('儲存並固定草稿版本…');
       Object.assign(state,await save('save',{draft}));setDirty(false);
-      status('驗證文字、字形與補丁…');
+      status('驗證文字、字形與補丁…','running');
       await new Promise(resolve=>setTimeout(resolve,0));
       const overlay=compiler.compile(state.catalog,draft.edits);
-      status('備份並發布正式補丁…');
+      status('備份並發布正式補丁…','running');
       Object.assign(state,await save('publish',{overlay}));
-      state.liveEdits={...draft.edits};displayBackups();status('已儲存並更新 · 正式版本 '+state.version);
+      state.liveEdits={...draft.edits};displayBackups();status('已儲存並更新 · 正式版本 '+state.version,'success');
+    },'儲存並固定草稿版本…');
+    $('export').onclick=()=>task(async()=>{
+      download('仙界伝弐-翻譯主資料.xlsx',await IxLocalizationExcel.exportWorkbook(records,value),
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      status('Excel 已產生。','success');
     });
-    $('export').onclick=()=>task(async()=>download('仙界伝弐-翻譯主資料.xlsx',
-      await IxLocalizationExcel.exportWorkbook(records,value),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'));
     $('import').onchange=async()=>{
       const file=$('import').files[0];$('import').value='';
       if(!file)return;
@@ -1326,16 +1345,18 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
           entries.push({id:r.id,before,after,note:issue?.message||'可更新',ok:!issue});
         }
         preview('import',entries,Object.entries(summary).map(([k,n])=>k+' '+n));
+        status('Excel 檢查完成。','success');
       });
     };
     $('replace').onclick=()=>{
       const from=$('from').value,to=$('to').value;
-      if(!from){status('請填寫要搜尋的文字。',true);return;}
+      if(!from){status('請填寫要搜尋的文字。','error');return;}
       const entries=records.filter(r=>!r.locked&&value(r).includes(from)).map(r=>{
         const before=value(r),after=before.replaceAll(from,to),issue=compiler.inspect(state.catalog,{[r.id]:after}).issues[0];
         return {id:r.id,before,after,note:issue?.message||'可更新',ok:!issue};
       });
       preview('bulk',entries,['命中 '+entries.length+' 筆']);
+      status('取代預覽已產生。','success');
     };
     function reset() {
       ++generation;clearTimeout(searchTimer);clearTimeout(readingTimer);clearTimeout(inspectTimer);
@@ -1345,6 +1366,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
       $('controls').hidden=true;$('setup').hidden=true;$('repair').hidden=true;$('recovery').hidden=true;$('initial').value='';
       $('list').replaceChildren();$('preview').replaceChildren();
       backupsPanel.replaceChildren();setDirty(false);
+      status('');
     }
     return {open, reset, backupTab:displayBackups};
   }
@@ -1415,10 +1437,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     if (text !== undefined) node.textContent = text;
     return node;
   }
-  function status(text, error = false) {
-    $('status').textContent = text;
-    $('status').classList.toggle('error', error);
-  }
+  const status = (text, state) => setAdminStatus($('status'), text, state);
   function validate() {
     return Object.entries(editable).every(([key, value]) => IxPresentation.safe(key, value));
   }
@@ -1439,8 +1458,9 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
   function markDirty() {
     dirty = !same(editable,state.values);
     send('ix-admin:dirty', {dirty:dirty||localizationDirty});
-    status(dirty ? (validate() ? '有尚未儲存的修改。' : '請修正格式或超出範圍的欄位。') :
-      state.hasDraft ? '草稿尚未發布。' : '目前沒有未發布的修改。');
+    const valid = !dirty || validate();
+    status(dirty ? (valid ? '有尚未儲存的修改。' : '請修正格式或超出範圍的欄位。') :
+      state.hasDraft ? '草稿尚未發布。' : '目前沒有未發布的修改。', valid ? 'idle' : 'error');
     controls();
   }
   function field(key, spec, preview = () => {}) {
@@ -1711,7 +1731,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
         });
         const restore=command('還原',async()=>{
           if (dirty || state.hasDraft) {
-            status('還原前請先處理尚未儲存或發布的草稿。',true);
+            status('還原前請先處理尚未儲存或發布的草稿。','error');
             return;
           }
           if (await ask('還原「'+display+'」並發布？',restore)) await execute('restore',backup.backupId);
@@ -1735,7 +1755,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     const sent = {...editable};
     busy = true; controls();
     $('fields').inert = true;
-    status(operation==='update'?'更新中…':'處理中……');
+    status(operation==='update'?'更新中…':'處理中……','running');
     try {
       const updated = await rpc('changeSiteContent', token, state.revision, operation, payload);
       if (attempt !== generation) return;
@@ -1743,21 +1763,21 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
       editable = ['update','backup','pin','rename','delete-backup'].includes(operation) ? sent : {...state.values};
       if (tab==='publish') paint();
       else markDirty();
-      status({save:'草稿已儲存，尚未發布。',update:'已儲存並更新',discard:'已放棄草稿。',publish:'發布完成。',backup:'手動備份已保存。',restore:'已還原並發布。',pin:'已設為永久保留。',rename:'備份已重新命名。','delete-backup':'備份已刪除。'}[operation]);
+      status({save:'草稿已儲存，尚未發布。',update:'已儲存並更新',discard:'已放棄草稿。',publish:'發布完成。',backup:'手動備份已保存。',restore:'已還原並發布。',pin:'已設為永久保留。',rename:'備份已重新命名。','delete-backup':'備份已刪除。'}[operation],'success');
       if (['publish','restore','update'].includes(operation)) session.share('published');
     } catch (error) {
       if (attempt !== generation) return;
       if (error.message === 'AUTH_REQUIRED') {
         suspended=Object.fromEntries([...new Set([...Object.keys(sent),...Object.keys(state.values)])]
           .filter(key=>sent[key]!==state.values[key]).map(key=>[key,{before:state.values[key],after:sent[key]}]));
-        status('登入已失效。輸入仍在本頁，請重新登入後再試。',true);
+        status('登入已失效。輸入仍在本頁，請重新登入後再試。','error');
         session.share('expired',token);
       } else {
         if (error.message==='草稿已儲存，但正式版本更新失敗' || error.message.includes('逾時')) {
           try { state=await rpc('getSiteDraft', token); if(attempt!==generation)return; markDirty(); }
           catch (_) { reloadState=true; }
         }
-        status(error.message, true);
+        status(error.message, 'error');
       }
     } finally {
       if (attempt === generation) { busy = false; $('fields').inert=false; controls(); }
@@ -1771,7 +1791,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     reloadState=false;
     $('app').hidden = true;
     $('locked').hidden = false;
-    $('locked').textContent = '請從左側目錄登入管理室。';
+    setAdminStatus($('locked'), '請從左側目錄登入管理室。');
     $('fields').replaceChildren();
     $('records').replaceChildren();
     localization.reset();
@@ -1781,6 +1801,7 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
     if (!session.valid(candidate) || candidate === token) return;
     token = candidate;
     const attempt = ++generation;
+    setAdminStatus($('locked'), '處理中……', 'running');
     try {
       const draft = await rpc('getSiteDraft', candidate);
       if (generation !== attempt) return;
@@ -1798,12 +1819,12 @@ dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-c
       $('locked').hidden = true;
       $('app').hidden = false;
       paint(true);
-      if (conflict) status('登入期間有其他分頁更動草稿。已保留這頁的輸入，請確認後再儲存。',true);
+      if (conflict) status('登入期間有其他分頁更動草稿。已保留這頁的輸入，請確認後再儲存。','error');
     } catch (error) {
       if (generation !== attempt) return;
       lock();
       if (error.message === 'AUTH_REQUIRED') session.share('expired',candidate);
-      else $('locked').textContent = error.message;
+      else setAdminStatus($('locked'), error.message, 'error');
     }
   }
   session.listen(data => {
