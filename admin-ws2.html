@@ -43,6 +43,10 @@ dialog{position:absolute;inset:auto;top:var(--confirm-top);left:50%;transform:tr
 dialog::backdrop{background:#0005}dialog p{margin:0 0 14px}dialog .row{justify-content:flex-end}
 .loc-area h3{margin:4px 0 8px}.loc-area .row{margin-block:7px}
 .loc-area .status{white-space:pre-wrap}.loc-area details{min-width:0;overflow-wrap:anywhere}
+.loc-pending-line{white-space:pre-wrap}.loc-diff-current{background:#D7EFDC}
+.loc-diff-excel{background:#F7E1BB}.loc-diff-current,.loc-diff-excel{border-radius:3px}
+.loc-capacity-error{background:#FDE8E7;border-radius:5px;padding:6px 8px}
+.control.loc-confirm-pending{background:#2E7D32;color:#fff;border-color:#2E7D32}
 .loc-area p{white-space:pre-wrap;overflow-wrap:anywhere}
 .loc-row{padding:4px 0;border-top:1px solid #e5edf2;min-width:0}
 .loc-row small{display:block;color:#526b7d;overflow-wrap:anywhere}.loc-row textarea{width:100%;padding:6px;margin-top:4px;font:inherit}
@@ -918,6 +922,35 @@ function setAdminStatus(element, text, state = 'idle') {
   };
   const checks = ['待處理','待校對','已加書籤','空白','只有控制碼','控制碼異常','缺字','字槽不足','超出容量','姓名圖片異常','原譯相同','日文假名','同原文有多譯','資料完整性','其他建置異常','已忽略'];
   const textWithoutCodes = text => text.replace(/\{[0-9A-F]{2}\}/g,'').trim();
+  function appendDiff(parent, labels, current, excel) {
+    const units=text=>text.match(/\{[0-9A-F]{2}\}|[\s\S]/gu)||[];
+    const a=units(current), b=units(excel);
+    const lengths=Array.from({length:a.length+1},()=>new Uint16Array(b.length+1));
+    for(let i=a.length-1;i>=0;i--) for(let j=b.length-1;j>=0;j--){
+      lengths[i][j]=a[i]===b[j]?1+lengths[i+1][j+1]:Math.max(lengths[i+1][j],lengths[i][j+1]);
+    }
+    const matched=[new Set(),new Set()];
+    for(let i=0,j=0;i<a.length&&j<b.length;){
+      if(a[i]===b[j]){matched[0].add(i++);matched[1].add(j++);}
+      else if(lengths[i+1][j]>=lengths[i][j+1])i++;
+      else j++;
+    }
+    [a,b].forEach((sequence,side)=>{
+      const line=make('p',labels[side]+'\n');line.className='loc-pending-line';
+      for(let start=0;start<sequence.length;){
+        const same=matched[side].has(start);let end=start+1;
+        while(end<sequence.length&&matched[side].has(end)===same)end++;
+        const text=sequence.slice(start,end).join('');
+        if(same)line.append(text);
+        else {
+          const span=make('span',text);span.className=side?'loc-diff-excel':'loc-diff-current';
+          line.append(span);
+        }
+        start=end;
+      }
+      parent.append(line);
+    });
+  }
   const draftClone = value => JSON.parse(JSON.stringify(value));
   const def = {mode:'all', category:'全部類型', check:'待處理', q:'', size:100, page:1, row:'', language:'both', density:'tight', sort:'original',
     ids:true, kinds:true, codes:false};
@@ -941,10 +974,12 @@ function setAdminStatus(element, text, state = 'idle') {
   function mount(panel, backupsPanel, api) {
     const $ = id=>panel.querySelector('#loc-'+id);
     const compiler=globalThis.WS2LocalizationPOC;
-    let state, draft, reading = {...def}, records, filtered=[], byID, stats, groups, openID, busy=false, dirty=false;
+    let state, draft, savedDraft, reading = {...def}, records, filtered=[], byID, stats, groups, openID, busy=false, dirty=false;
     let suspended=null, retainOnReset=false;
     let generation=0, searchTimer, readingTimer, inspectTimer;
     const value = r=>draft.edits[r.id]??r.baselineText;
+    const liveValue = r=>state.liveEdits[r.id]??r.baselineText;
+    const unresolved = id=>state.pending[id]&&!state.pendingResolved?.[id];
     const flags = id=>draft.flags[id]??{};
     const status = (text,state)=>{
       setAdminStatus($('status'),text,state);
@@ -952,7 +987,11 @@ function setAdminStatus(element, text, state = 'idle') {
       if(backupStatus) setAdminStatus(backupStatus,text,state);
     };
     const command = (text,fn)=>{const b=make('button',text);b.type='button';b.className='control';b.onclick=fn;return b;};
-    const save = (action,payload)=>api.rpc(action,{...payload,rev:state.rev});
+    async function save(action,payload) {
+      const result=await api.rpc(action,{...payload,rev:state.rev});
+      if(action==='save')savedDraft=draftClone(payload.draft);
+      return result;
+    }
     function setDirty(next) { dirty=next; api.dirty(dirty); }
     function scheduledReading() {
       const attempt=generation;
@@ -982,7 +1021,7 @@ function setAdminStatus(element, text, state = 'idle') {
       const variants=new Map();
       for (const record of records) {
         const id=record.id, text=value(record), visible=textWithoutCodes(text);
-        if (state.pending[id]) groups['待處理'].push(id);
+        if (unresolved(id)) groups['待處理'].push(id);
         if (flags(id).review) groups['待校對'].push(id);
         if (flags(id).bookmark) groups['已加書籤'].push(id);
         if (flags(id).ignore) groups['已忽略'].push(id);
@@ -1025,6 +1064,52 @@ function setAdminStatus(element, text, state = 'idle') {
       const use = used===null?'無法編碼':used+' / '+limit+' Bytes，'+(used>limit?'超出 '+(used-limit):'剩餘 '+(limit-used))+' Bytes';
       return use+'｜'+(warnings.length?warnings.join('；'):'控制碼及容量通過');
     }
+    function pendingDetail(record,flagBar) {
+      const id=record.id, issue=state.pending[id], resolved=state.pendingResolved?.[id];
+      const detail=make('details');detail.open=!resolved;
+      detail.append(make('summary',resolved?'Ni.xlsx 已處理紀錄':'Ni.xlsx 待處理'));
+      for(const reason of issue.reasons||[]){
+        const capacity=reason.match(/需要\s+(\d+)\s+bytes[，,]\s*容量\s+(\d+)\s+bytes/i);
+        if(capacity){
+          const [,needed,limit]=capacity;
+          const warning=make('p','需要 '+needed+' Bytes｜原有容量 '+limit+' Bytes｜超出 '+(Number(needed)-Number(limit))+' Bytes');
+          warning.className='loc-capacity-error';detail.append(warning);
+        }else detail.append(make('p',reason));
+      }
+      appendDiff(detail,['現行原文','Excel 原文'],record.ja,issue.source);
+      const formal=liveValue(record);
+      appendDiff(detail,['現行譯文','Excel 譯文'],formal,issue.excel);
+      if(formal===issue.excel){
+        const note=make('small','譯文一致');note.className='context';detail.append(note);
+      }
+      if(resolved){
+        detail.append(make('p',(resolved.method==='retained'?'確認保留正式譯文':'以新譯文發布')+
+          ' · 版本 '+resolved.version+' · '+new Date(resolved.at).toLocaleString('zh-TW')));
+        return {detail};
+      }
+      const progress=make('small');progress.className='context';detail.append(progress);
+      const update=()=>{progress.textContent=value(record)!==liveValue(record)&&!stats.issues.length?
+        '已處理，待發布。':'';};
+      update();
+      const confirm=command('確認已處理',async event=>{
+        const discard=value(record)!==formal||(savedDraft.edits[id]??record.baselineText)!==formal;
+        if(discard&&!await api.ask('此筆有尚未發布的譯文。選擇「確認」會取消該筆修改並保留正式譯文。要保留修改，請取消後先儲存草稿。',event.currentTarget))return;
+        await task(async()=>{
+          Object.assign(state,await save('confirmPending',{id,discard}));
+          for(const target of [draft,savedDraft]){
+            if(formal===record.baselineText)delete target.edits[id];
+            else target.edits[id]=formal;
+          }
+          const changed=Object.keys({...draft.edits,...savedDraft.edits})
+            .some(key=>draft.edits[key]!==savedDraft.edits[key]);
+          const flagsChanged=JSON.stringify(draft.flags)!==JSON.stringify(savedDraft.flags);
+          setDirty(changed||flagsChanged);
+          report();render();displayBackups();status('已確認處理，保留正式譯文。','success');
+        });
+      });
+      confirm.classList.add('loc-confirm-pending');flagBar.append(confirm);
+      return {detail,update};
+    }
     function edit(record, row) {
       const id=record.id;
       if (openID===id && row.querySelector('textarea')) return;
@@ -1057,20 +1142,15 @@ function setAdminStatus(element, text, state = 'idle') {
         if (!history.length) log.textContent='尚無已發布的變更。';
       }));
       context.append(showLog,log);
-      const issue=state.pending[id];
-      if (issue) {
-        const pending=make('details');pending.open=true;
-        pending.append(make('summary','Ni.xlsx 待處理'),make('p',(issue.reasons||[]).join('；')),
-          make('p','現行原文\n'+record.ja+'\nExcel 原文\n'+issue.source+'\n現行譯文\n'+(state.liveEdits[id]??record.baselineText)+'\nExcel 譯文\n'+issue.excel));
-        row.append(pending);
-      }
+      const pending=state.pending[id]?pendingDetail(record,flagBar):null;
+      if(pending)row.append(pending.detail);
       if (record.locked) row.append(make('p',record.locked));
       row.append(area,cap,flagBar,context);
       area.oninput=()=>{
         if (area.value===record.baselineText) delete draft.edits[id];
         else draft.edits[id]=area.value;
         setDirty(true);cap.textContent=capacity(record);
-        clearTimeout(inspectTimer);inspectTimer=setTimeout(()=>{report();cap.textContent=capacity(record);},200);
+        clearTimeout(inspectTimer);inspectTimer=setTimeout(()=>{report();cap.textContent=capacity(record);pending?.update?.();},200);
       };
     }
     function goRow(record) {
@@ -1154,7 +1234,8 @@ function setAdminStatus(element, text, state = 'idle') {
             task(async()=>{
               if(dirty){Object.assign(state,await save('save',{draft}));setDirty(false);}
               const result=await save('restore',{key:entry.key,confirm:entry.key});
-              Object.assign(state,result);draft=draftClone(result.draft);report();render();displayBackups();status('已回復備份。','success');
+              Object.assign(state,result);draft=draftClone(result.draft);savedDraft=draftClone(draft);
+              report();render();displayBackups();status('已回復備份。','success');
             });
           }));
         list.append(row);
@@ -1199,7 +1280,7 @@ function setAdminStatus(element, text, state = 'idle') {
           if(entry.after===byID[entry.id].baselineText)delete next.edits[entry.id];else next.edits[entry.id]=entry.after;
         }
         Object.assign(state,await save(action,{before:draft,after:next}));
-        draft=next;setDirty(false);target.replaceChildren();report();render();displayBackups();status('已備份並儲存草稿。','success');
+        draft=next;savedDraft=draftClone(draft);setDirty(false);target.replaceChildren();report();render();displayBackups();status('已備份並儲存草稿。','success');
       })),command('取消',()=>target.replaceChildren()));
     }
     async function open(show=true) {
@@ -1228,7 +1309,7 @@ function setAdminStatus(element, text, state = 'idle') {
           throw error;
         }
         if (attempt!==generation) return;
-        state=opened;draft=draftClone(state.draft);byID=state.catalog.records;
+        state=opened;draft=draftClone(state.draft);savedDraft=draftClone(draft);byID=state.catalog.records;
         records=Object.values(byID);reading={...def,...state.reading};openID=reading.row||null;
         const counts=new Map();
         for(const record of records){
@@ -1313,7 +1394,8 @@ function setAdminStatus(element, text, state = 'idle') {
       const overlay=compiler.compile(state.catalog,draft.edits);
       status('備份並發布正式補丁…','running');
       Object.assign(state,await save('publish',{overlay}));
-      state.liveEdits={...draft.edits};displayBackups();status('已儲存並更新 · 正式版本 '+state.version,'success');
+      report();render();displayBackups();
+      status('已儲存並更新 · 正式版本 '+state.version,'success');
     },'儲存並固定草稿版本…');
     $('export').onclick=()=>task(async()=>{
       download('仙界伝弐-翻譯主資料.xlsx',await IxLocalizationExcel.exportWorkbook(records,value),
