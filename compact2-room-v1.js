@@ -1,6 +1,6 @@
 (() => {
 if (document.getElementById('compact2-mod-tool')) return;
-document.body.insertAdjacentHTML("beforeend", "<style>\n#compact2-mod-tool{--c2-action-blue:#145ca3;--c2-action-red:#a62d3c;margin-left:var(--sidebar-width);padding:30px 28px;max-width:1400px;min-width:0}\nhtml:has(#compact2-mod-tool:not([hidden])){overflow-anchor:none}\n#compact2-mod-tool[hidden],#compact2-mod-tool [hidden]{display:none!important}\n#compact2-mod-tool h1{font-size:26px;margin:0 0 8px}\n#compact2-mod-tool .c2-intro{color:#63788b;margin-bottom:22px}\n#compact2-mod-tool .c2-file{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,240px);align-items:center;gap:12px;border:1px solid #dce6ed;border-radius:8px;padding:12px;background:#fff}\n#compact2-mod-tool input[type=file]{width:100%;min-width:0;border:0;padding:0;background:transparent}\n#compact2-mod-tool input::file-selector-button{font:inherit;padding:7px 12px;border:1px solid #bdcfdf;border-radius:6px;background:#f3f7fc;color:#214766;margin-right:8px;cursor:pointer}\n#compact2-mod-tool input[type=checkbox]{accent-color:var(--teal);width:19px;height:19px;min-height:0}\n#compact2-mod-tool .c2-check{display:grid;place-items:center;min-height:42px}\n#compact2-mod-tool .c2-privacy{background:#e8f3f4;border-left:3px solid #087f84;padding:12px 15px;margin:18px 0}\n#compact2-mod-tool .cmod-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}\n#compact2-mod-tool table{width:100%;table-layout:fixed}\n#compact2-mod-tool th:first-child{width:54px}\n#compact2-mod-tool th:nth-child(2){width:34%}\n#compact2-mod-tool td,#compact2-mod-tool th{overflow-wrap:anywhere;white-space:normal}\n#compact2-mod-tool .c2-config{background:#f6f9fc;white-space:normal;padding:12px}\n#compact2-mod-tool .c2-config label{display:grid;gap:4px;font-weight:600;min-width:0}\n#compact2-mod-tool .c2-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px 14px;margin:10px 0}\n#compact2-mod-tool select{width:100%;min-width:0;min-height:42px}\n#compact2-mod-tool .c2-number{position:relative;justify-self:start}\n#compact2-mod-tool .c2-number input{display:block;width:calc(var(--c2-digits) * 1ch + 65px);height:42px;text-align:right;font-variant-numeric:tabular-nums;padding-inline:10px 54px}\n#compact2-mod-tool .c2-number-actions{position:absolute;inset-inline-end:7px;top:50%;transform:translateY(-50%);display:grid;width:36px}\n#compact2-mod-tool .c2-number-actions button{display:grid;place-items:center;height:20px;min-height:0;width:100%;padding:0;border:0;background:transparent;color:var(--c2-action-blue);font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer}\n#compact2-mod-tool .c2-number-actions button:last-child{color:var(--c2-action-red)}\n#compact2-mod-tool .c2-number-actions button:focus-visible{outline:0;text-decoration:underline}\n#compact2-mod-tool .c2-numbers{grid-template-columns:repeat(auto-fit,minmax(min(100%,146px),1fr))}\n#compact2-mod-tool .c2-number-field{display:grid;align-content:start;gap:4px;min-width:0}\n#compact2-mod-tool details{margin-top:10px;background:#fff;border:1px solid #dce6ed;border-radius:8px;padding:6px 12px}\n#compact2-mod-tool summary{min-height:38px;padding:8px 0;cursor:pointer;font-weight:600;color:var(--c2-action-blue)}\n#compact2-mod-tool summary::marker{color:var(--c2-action-blue)}\n#compact2-mod-tool .c2-inline{display:flex!important;gap:8px;align-items:center;min-height:44px}\n#compact2-mod-tool .c2-event-group{min-width:0;border:0;margin:8px 0 16px;padding:0}\n#compact2-mod-tool .c2-event-group legend{font-weight:700}\n#compact2-mod-tool .c2-event-group small{display:block;margin:0 0 6px 27px;color:#526679;overflow-wrap:anywhere}\n#compact2-mod-tool .c2-hidden-heading{display:inline-flex;max-width:100%;flex-wrap:wrap;align-items:center;gap:2px 24px;vertical-align:middle}\n#compact2-mod-tool .c2-hidden-actions{display:inline-flex;flex:none;align-items:center;gap:12px}\n#compact2-mod-tool .c2-hidden-actions button{min-height:28px;padding:0;border:0;background:transparent;color:var(--c2-action-blue);font:inherit;font-size:.85em;cursor:pointer}\n#compact2-mod-tool .c2-hidden-actions button:last-child{color:var(--c2-action-red)}\n#compact2-mod-tool #c2-hidden-options select{background-color:#FFF3DF;border-color:#E2C79A}\n#compact2-mod-tool #c2-preview{background:#eef5f8;border-radius:7px;padding:7px 10px;margin:8px 0;font-size:.9em;line-height:1.4;text-align:start}\n#compact2-mod-tool .c2-preview-stats,#compact2-mod-tool .c2-preview-items{display:grid;gap:3px 6px;margin:0}\n#compact2-mod-tool .c2-preview-stats{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:3px}\n#compact2-mod-tool .c2-preview-items{grid-template-columns:repeat(auto-fit,minmax(min(100%,78px),1fr))}\n#compact2-mod-tool .c2-preview-items>div{display:flex;align-items:baseline;justify-content:space-between;gap:5px;min-width:0}\n#compact2-mod-tool #c2-preview dt{color:var(--muted)}\n#compact2-mod-tool #c2-preview dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}\n#compact2-mod-tool #c2-preview-note{margin:2px 0 4px;color:var(--muted);font-size:.9em}\n#compact2-mod-tool #c2-apply,#compact2-mod-tool #c2-download{background:var(--teal);color:#fff;border-color:var(--teal);font-weight:700;padding:10px 16px;text-decoration:none;border-radius:6px}\n#compact2-mod-tool #c2-apply:disabled{opacity:1;background:#d9e1eb;color:#4b6075;border-color:#c6d0dd}\n#compact2-mod-tool #c2-errors{color:#a12f40;white-space:pre-wrap}\n#compact2-mod-tool #c2-results{scroll-margin-block:80px 16px;padding:10px 0}\n#compact2-mod-tool .c2-downloads{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}\n#compact2-mod-tool .c2-downloads p{margin:0;color:#7b8994;font-size:.85em}\n@media(max-width:1024px){#compact2-mod-tool{margin-left:0;padding:70px 16px 22px}}\n@media(max-width:600px){#compact2-mod-tool{padding-inline:12px}#compact2-mod-tool h1{font-size:22px}#compact2-mod-tool .c2-file{grid-template-columns:minmax(0,1fr)}#compact2-mod-tool td,#compact2-mod-tool th{padding-inline:5px}#compact2-mod-tool th:first-child{width:42px}#compact2-mod-tool th:nth-child(2){width:34%}}\n@media(max-width:600px){#compact2-mod-tool #c2-settings td::before{display:none}#compact2-mod-tool #c2-transfer-settings{flex:1;min-width:0}}\n</style>\n<section id=\"compact2-mod-tool\" hidden aria-label=\"COMPACT 2 檔案改造室\">\n  <h1>COMPACT 2 檔案改造室</h1>\n  <p class=\"c2-intro\">選取原始日版遊戲檔案、勾選項目，產生專屬的遊戲。</p>\n  <div class=\"c2-file\"><label for=\"c2-rom\">遊戲檔案</label><input id=\"c2-rom\" type=\"file\" accept=\".ws\"><span id=\"c2-rom-info\" role=\"status\">尚未選取</span></div>\n  <div class=\"c2-privacy\">檔案只在你的瀏覽器內處理，不會上傳到伺服器。原始檔案完整保留。</div>\n  <div class=\"cmod-actions\"><button type=\"button\" id=\"c2-all\">全部勾選</button><button type=\"button\" id=\"c2-none\">全部取消</button></div>\n  <div class=\"tablewrap\"><table><thead><tr><th scope=\"col\">選取</th><th scope=\"col\">項目</th><th scope=\"col\">修改說明</th></tr></thead><tbody>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"spirit\" aria-labelledby=\"c2-spirit\"></label></td><td id=\"c2-spirit\">精神消耗 1 SP</td><td>全部精神指令的消耗固定為 1 SP。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"unit\" aria-labelledby=\"c2-unit\"></label></td><td id=\"c2-unit\">機體改造費用 0</td><td>所有機體能力改造費用歸零。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"weapon\" aria-labelledby=\"c2-weapon\"></label></td><td id=\"c2-weapon\">武器改造費用 0</td><td>所有武器改造費用歸零。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"boost\" aria-labelledby=\"c2-boost\"></label></td><td id=\"c2-boost\">改造提升幅度強化</td><td>改造幅度提升（敵方亦同）。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"optimize\" aria-labelledby=\"c2-optimize\"></label></td><td id=\"c2-optimize\">主角能力最佳化</td><td>不受主機姓名及性別影響，固定獲得原版最大能力補正。</td></tr>\n    <tr id=\"c2-transfer-row\" hidden><td><label class=\"c2-check\"><input type=\"checkbox\" id=\"c2-transfer\" aria-labelledby=\"c2-transfer-title\" aria-controls=\"c2-settings\"></label></td><td id=\"c2-transfer-title\">通關資料繼承</td><td>匯入通關紀錄或自訂繼承內容。</td></tr>\n    <tr id=\"c2-settings\" hidden><td colspan=\"3\" class=\"c2-config\">\n      <details id=\"c2-transfer-settings\"><summary>通關資料繼承設定</summary>\n      <div class=\"c2-grid\">\n        <label>繼承模式<select id=\"c2-mode\"><option value=\"import\">匯入通關紀錄</option><option value=\"edit\">匯入紀錄後自訂</option><option value=\"custom\">直接自訂繼承內容</option></select></label>\n        <label>繼承來源<select id=\"c2-source\"><option value=\"first\">僅第1部</option><option value=\"second\">僅第2部</option><option value=\"both\">第1部＋第2部</option></select></label>\n      </div>\n      <section id=\"c2-preview\" aria-label=\"繼承摘要\" aria-live=\"polite\" aria-atomic=\"true\" hidden>\n        <dl class=\"c2-preview-stats\">\n          <div><dt id=\"c2-preview-funds-label\">起始資金</dt><dd id=\"c2-preview-funds\"></dd></div>\n          <div><dt>累計回合</dt><dd id=\"c2-preview-turns\"></dd></div>\n          <div><dt>額外 EXP</dt><dd id=\"c2-preview-exp\"></dd></div>\n        </dl>\n        <p id=\"c2-preview-note\"></p>\n        <dl class=\"c2-preview-items\" id=\"c2-preview-items\" aria-label=\"強化零件\"></dl>\n      </section>\n      <div id=\"c2-sram\" class=\"c2-grid\">\n        <label id=\"c2-file1-label\">第1部通關 SRAM<input type=\"file\" id=\"c2-file1\" accept=\".srm,.sav\"><select id=\"c2-slot1\" aria-label=\"第1部通關格\" hidden></select></label>\n        <label id=\"c2-file2-label\">第2部通關 SRAM<input type=\"file\" id=\"c2-file2\" accept=\".srm,.sav\"><select id=\"c2-slot2\" aria-label=\"第2部通關格\" hidden></select></label>\n      </div>\n      <p id=\"c2-source-note\" class=\"muted\" hidden>請選擇已繼承第1部的第2部通關紀錄。第1部存檔可選填核對格式。</p>\n      <p id=\"c2-synthetic-note\" class=\"muted\" hidden>本模式使用原版彙整格式建立合成紀錄。</p>\n      <div id=\"c2-custom\" hidden>\n        <details open><summary>基本繼承資料</summary>\n          <div id=\"c2-numbers\" class=\"c2-grid c2-numbers\"></div>\n        </details>\n        <details><summary>強化零件</summary><div id=\"c2-parts\" class=\"c2-grid c2-numbers\"></div></details>\n        <details id=\"c2-hidden\" hidden>\n          <summary aria-labelledby=\"c2-hidden-title\"><span class=\"c2-hidden-heading\"><span id=\"c2-hidden-title\">隱藏要素及事件設定</span><span class=\"c2-hidden-actions\">\n            <button type=\"button\" id=\"c2-hidden-all\" aria-label=\"隱藏要素及事件設定・全部勾選\">全部勾選</button>\n            <button type=\"button\" id=\"c2-hidden-none\" aria-label=\"隱藏要素及事件設定・全部取消\">全部取消</button>\n          </span></span></summary>\n          <div id=\"c2-hidden-options\"></div>\n        </details>\n      </div>\n      </details>\n    </td></tr>\n  </tbody></table></div>\n  <p id=\"c2-errors\" role=\"alert\" hidden></p>\n  <div class=\"cmod-actions\"><button type=\"button\" id=\"c2-apply\" disabled>改造</button><span id=\"c2-status\" role=\"status\">請選取遊戲檔案。</span></div>\n  <div id=\"c2-results\" hidden><h2>改造完成</h2><div class=\"c2-downloads\"><a id=\"c2-download\" download>下載遊戲檔案</a><p>原始檔案已保留。</p></div></div>\n</section>\r\n");
+document.body.insertAdjacentHTML("beforeend", "<style>\n#compact2-mod-tool{--c2-action-blue:#145ca3;--c2-action-red:#a62d3c;margin-left:var(--sidebar-width);padding:30px 28px;max-width:1400px;min-width:0}\nhtml:has(#compact2-mod-tool:not([hidden])){overflow-anchor:none}\n#compact2-mod-tool[hidden],#compact2-mod-tool [hidden]{display:none!important}\n#compact2-mod-tool h1{font-size:26px;margin:0 0 8px}\n#compact2-mod-tool .c2-intro{color:#63788b;margin-bottom:22px}\n#compact2-mod-tool .c2-file{display:grid;grid-template-columns:110px minmax(0,1fr) minmax(0,240px);align-items:center;gap:12px;border:1px solid #dce6ed;border-radius:8px;padding:12px;background:#fff}\n#compact2-mod-tool input[type=file]{width:100%;min-width:0;border:0;padding:0;background:transparent}\n#compact2-mod-tool input::file-selector-button{font:inherit;padding:7px 12px;border:1px solid #bdcfdf;border-radius:6px;background:#f3f7fc;color:#214766;margin-right:8px;cursor:pointer}\n#compact2-mod-tool input[type=checkbox]{accent-color:var(--teal);width:19px;height:19px;min-height:0}\n#compact2-mod-tool .c2-check{display:grid;place-items:center;min-height:42px}\n#compact2-mod-tool .c2-privacy{background:#e8f3f4;border-left:3px solid #087f84;padding:12px 15px;margin:18px 0}\n#compact2-mod-tool .cmod-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0}\n#compact2-mod-tool table{width:100%;table-layout:fixed}\n#compact2-mod-tool th:first-child{width:54px}\n#compact2-mod-tool th:nth-child(2){width:34%}\n#compact2-mod-tool td,#compact2-mod-tool th{overflow-wrap:anywhere;white-space:normal}\n#compact2-mod-tool .c2-config{background:#f6f9fc;white-space:normal;padding:12px}\n#compact2-mod-tool .c2-config label{display:grid;gap:4px;font-weight:600;min-width:0}\n#compact2-mod-tool .c2-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px 14px;margin:10px 0}\n#compact2-mod-tool select{width:100%;min-width:0;min-height:42px}\n#compact2-mod-tool .c2-number{position:relative;justify-self:start}\n#compact2-mod-tool .c2-number input{display:block;width:calc(var(--c2-digits) * 1ch + 65px);height:42px;text-align:right;font-variant-numeric:tabular-nums;padding-inline:10px 54px}\n#compact2-mod-tool .c2-number-actions{position:absolute;inset-inline-end:7px;top:50%;transform:translateY(-50%);display:grid;width:36px}\n#compact2-mod-tool .c2-number-actions button{display:grid;place-items:center;height:20px;min-height:0;width:100%;padding:0;border:0;background:transparent;color:var(--c2-action-blue);font-family:inherit;font-size:12px;font-weight:700;line-height:1;cursor:pointer}\n#compact2-mod-tool .c2-number-actions button:last-child{color:var(--c2-action-red)}\n#compact2-mod-tool .c2-number-actions button:focus-visible{outline:0;text-decoration:underline}\n#compact2-mod-tool .c2-numbers{grid-template-columns:repeat(auto-fit,minmax(min(100%,146px),1fr))}\n#compact2-mod-tool .c2-number-field{display:grid;align-content:start;gap:4px;min-width:0}\n#compact2-mod-tool details{margin-top:10px;background:#fff;border:1px solid #dce6ed;border-radius:8px;padding:6px 12px}\n#compact2-mod-tool summary{min-height:38px;padding:8px 0;cursor:pointer;font-weight:600;color:var(--c2-action-blue)}\n#compact2-mod-tool summary::marker{color:var(--c2-action-blue)}\n#compact2-mod-tool .c2-inline{display:flex!important;gap:8px;align-items:center;min-height:44px}\n#compact2-mod-tool .c2-event-group{min-width:0;border:0;margin:8px 0 16px;padding:0}\n#compact2-mod-tool .c2-event-group legend{font-weight:700}\n#compact2-mod-tool .c2-event-group small{display:block;margin:0 0 6px 27px;color:#526679;overflow-wrap:anywhere}\n#compact2-mod-tool .c2-hidden-heading{display:inline-flex;max-width:100%;flex-wrap:wrap;align-items:center;gap:2px 24px;vertical-align:middle}\n#compact2-mod-tool .c2-hidden-actions{display:inline-flex;flex:none;align-items:center;gap:12px}\n#compact2-mod-tool .c2-hidden-actions button{min-height:28px;padding:0;border:0;background:transparent;color:var(--c2-action-blue);font:inherit;font-size:.85em;cursor:pointer}\n#compact2-mod-tool .c2-hidden-actions button:last-child{color:var(--c2-action-red)}\n#compact2-mod-tool #c2-hidden-options select{background-color:#FFF3DF;border-color:#E2C79A}\n#compact2-mod-tool #c2-hidden-options select:focus{border-color:#BD8B40;outline:none;box-shadow:none}\n#compact2-mod-tool .c2-event-choice + small{margin-top:6px}\n@media(forced-colors:active){#compact2-mod-tool #c2-hidden-options select:focus-visible{border-color:Highlight}}\n#compact2-mod-tool #c2-preview{background:#eef5f8;border-radius:7px;padding:7px 10px;margin:8px 0;font-size:.9em;line-height:1.4;text-align:start}\n#compact2-mod-tool .c2-preview-stats,#compact2-mod-tool .c2-preview-items{display:grid;gap:3px 6px;margin:0}\n#compact2-mod-tool .c2-preview-stats{grid-template-columns:repeat(3,minmax(0,1fr));column-gap:3px}\n#compact2-mod-tool .c2-preview-items{grid-template-columns:repeat(auto-fit,minmax(min(100%,78px),1fr))}\n#compact2-mod-tool .c2-preview-items>div{display:flex;align-items:baseline;justify-content:space-between;gap:5px;min-width:0}\n#compact2-mod-tool #c2-preview dt{color:var(--muted)}\n#compact2-mod-tool #c2-preview dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums}\n#compact2-mod-tool #c2-preview-note{margin:2px 0 4px;color:var(--muted);font-size:.9em}\n#compact2-mod-tool #c2-apply,#compact2-mod-tool #c2-download{background:var(--teal);color:#fff;border-color:var(--teal);font-weight:700;padding:10px 16px;text-decoration:none;border-radius:6px}\n#compact2-mod-tool #c2-apply:disabled{opacity:1;background:#d9e1eb;color:#4b6075;border-color:#c6d0dd}\n#compact2-mod-tool #c2-errors{color:#a12f40;white-space:pre-wrap}\n#compact2-mod-tool #c2-results{scroll-margin-block:80px 16px;padding:10px 0}\n#compact2-mod-tool .c2-downloads{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}\n#compact2-mod-tool .c2-downloads p{margin:0;color:#7b8994;font-size:.85em}\n@media(max-width:1024px){#compact2-mod-tool{margin-left:0;padding:70px 16px 22px}}\n@media(max-width:600px){#compact2-mod-tool{padding-inline:12px}#compact2-mod-tool h1{font-size:22px}#compact2-mod-tool .c2-file{grid-template-columns:minmax(0,1fr)}#compact2-mod-tool td,#compact2-mod-tool th{padding-inline:5px}#compact2-mod-tool th:first-child{width:42px}#compact2-mod-tool th:nth-child(2){width:34%}}\n@media(max-width:600px){#compact2-mod-tool #c2-settings td::before{display:none}#compact2-mod-tool #c2-transfer-settings{flex:1;min-width:0}}\n</style>\n<section id=\"compact2-mod-tool\" hidden aria-label=\"COMPACT 2 檔案改造室\">\n  <h1>COMPACT 2 檔案改造室</h1>\n  <p class=\"c2-intro\">選取原始日版遊戲檔案、勾選項目，產生專屬的遊戲。</p>\n  <div class=\"c2-file\"><label for=\"c2-rom\">遊戲檔案</label><input id=\"c2-rom\" type=\"file\" accept=\".ws\"><span id=\"c2-rom-info\" role=\"status\">尚未選取</span></div>\n  <div class=\"c2-privacy\">檔案只在你的瀏覽器內處理，不會上傳到伺服器。原始檔案完整保留。</div>\n  <div class=\"cmod-actions\"><button type=\"button\" id=\"c2-all\">全部勾選</button><button type=\"button\" id=\"c2-none\">全部取消</button></div>\n  <div class=\"tablewrap\"><table><thead><tr><th scope=\"col\">選取</th><th scope=\"col\">項目</th><th scope=\"col\">修改說明</th></tr></thead><tbody>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"spirit\" aria-labelledby=\"c2-spirit\"></label></td><td id=\"c2-spirit\">精神消耗 1 SP</td><td>全部精神指令的消耗固定為 1 SP。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"unit\" aria-labelledby=\"c2-unit\"></label></td><td id=\"c2-unit\">機體改造費用 0</td><td>所有機體能力改造費用歸零。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"weapon\" aria-labelledby=\"c2-weapon\"></label></td><td id=\"c2-weapon\">武器改造費用 0</td><td>所有武器改造費用歸零。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"boost\" aria-labelledby=\"c2-boost\"></label></td><td id=\"c2-boost\">改造提升幅度強化</td><td>改造幅度提升（敵方亦同）。</td></tr>\n    <tr><td><label class=\"c2-check\"><input type=\"checkbox\" data-c2-option=\"optimize\" aria-labelledby=\"c2-optimize\"></label></td><td id=\"c2-optimize\">主角能力最佳化</td><td>不受主機姓名及性別影響，固定獲得原版最大能力補正。</td></tr>\n    <tr id=\"c2-transfer-row\" hidden><td><label class=\"c2-check\"><input type=\"checkbox\" id=\"c2-transfer\" aria-labelledby=\"c2-transfer-title\" aria-controls=\"c2-settings\"></label></td><td id=\"c2-transfer-title\">通關資料繼承</td><td>匯入通關紀錄或自訂繼承內容。</td></tr>\n    <tr id=\"c2-settings\" hidden><td colspan=\"3\" class=\"c2-config\">\n      <details id=\"c2-transfer-settings\"><summary>通關資料繼承設定</summary>\n      <div class=\"c2-grid\">\n        <label>繼承模式<select id=\"c2-mode\"><option value=\"import\">匯入通關紀錄</option><option value=\"edit\">匯入紀錄後自訂</option><option value=\"custom\">直接自訂繼承內容</option></select></label>\n        <label>繼承來源<select id=\"c2-source\"><option value=\"first\">僅第1部</option><option value=\"second\">僅第2部</option><option value=\"both\">第1部＋第2部</option></select></label>\n      </div>\n      <section id=\"c2-preview\" aria-label=\"繼承摘要\" aria-live=\"polite\" aria-atomic=\"true\" hidden>\n        <dl class=\"c2-preview-stats\">\n          <div><dt id=\"c2-preview-funds-label\">起始資金</dt><dd id=\"c2-preview-funds\"></dd></div>\n          <div><dt>累計回合</dt><dd id=\"c2-preview-turns\"></dd></div>\n          <div><dt>額外 EXP</dt><dd id=\"c2-preview-exp\"></dd></div>\n        </dl>\n        <p id=\"c2-preview-note\"></p>\n        <dl class=\"c2-preview-items\" id=\"c2-preview-items\" aria-label=\"強化零件\"></dl>\n      </section>\n      <div id=\"c2-sram\" class=\"c2-grid\">\n        <label id=\"c2-file1-label\">第1部通關 SRAM<input type=\"file\" id=\"c2-file1\" accept=\".srm,.sav\"><select id=\"c2-slot1\" aria-label=\"第1部通關格\" hidden></select></label>\n        <label id=\"c2-file2-label\">第2部通關 SRAM<input type=\"file\" id=\"c2-file2\" accept=\".srm,.sav\"><select id=\"c2-slot2\" aria-label=\"第2部通關格\" hidden></select></label>\n      </div>\n      <p id=\"c2-source-note\" class=\"muted\" hidden>請選擇已繼承第1部的第2部通關紀錄。第1部存檔可選填核對格式。</p>\n      <p id=\"c2-synthetic-note\" class=\"muted\" hidden>本模式使用原版彙整格式建立合成紀錄。</p>\n      <div id=\"c2-custom\" hidden>\n        <details open><summary>基本繼承資料</summary>\n          <div id=\"c2-numbers\" class=\"c2-grid c2-numbers\"></div>\n        </details>\n        <details><summary>強化零件</summary><div id=\"c2-parts\" class=\"c2-grid c2-numbers\"></div></details>\n        <details id=\"c2-hidden\" hidden>\n          <summary aria-labelledby=\"c2-hidden-title\"><span class=\"c2-hidden-heading\"><span id=\"c2-hidden-title\">隱藏要素及事件設定</span><span class=\"c2-hidden-actions\">\n            <button type=\"button\" id=\"c2-hidden-all\" aria-label=\"隱藏要素及事件設定・全部勾選\">全部勾選</button>\n            <button type=\"button\" id=\"c2-hidden-none\" aria-label=\"隱藏要素及事件設定・全部取消\">全部取消</button>\n          </span></span></summary>\n          <div id=\"c2-hidden-options\"></div>\n        </details>\n      </div>\n      </details>\n    </td></tr>\n  </tbody></table></div>\n  <p id=\"c2-errors\" role=\"alert\" hidden></p>\n  <div class=\"cmod-actions\"><button type=\"button\" id=\"c2-apply\" disabled>改造</button><span id=\"c2-status\" role=\"status\">請選取遊戲檔案。</span></div>\n  <div id=\"c2-results\" hidden><h2>改造完成</h2><div class=\"c2-downloads\"><a id=\"c2-download\" download>下載遊戲檔案</a><p>原始檔案已保留。</p></div></div>\n</section>\r\n");
 // ROM SHA-256 and offsets derived from the accompanying original ROMs.
 const LAYOUTS = [
   {
@@ -922,6 +922,16 @@ globalThis.ixIdentifyCompactDownload = async (data, groups, expectedHash) => {
     ['unit', '隱藏機體'], ['role', '隱藏角色與搭乘機體'], ['stage', '隱藏關卡'],
     ['route', '路線及劇情事件'], ['carry', '保留供第3部繼承'],
   ];
+  const hiddenOutcomeOrder = ['gato', 'psyco', 'ple', 'ple-two', 'shazara', 'dangaioh'];
+  const hiddenOutcomeLabels = {gato: 'ガトー（加入前置）', dangaioh: 'スパイラルナックル'};
+  const hiddenOutcomeDescriptions = {
+    gato: '滿足前作繼承條件。第3部先通過「宇宙の道標」，再於「ジオンの残光」由クワトロ說得，下一回合由コウ說得。',
+    psyco: '第3部開場取得サイコガンダム。',
+    ple: '第3部依劇情將エルピー＝プル與ドーベン・ウルフ轉為我方。',
+    'ple-two': '第3部依劇情將プルツー與キュベレイMk-II轉為我方。',
+    shazara: '第3部 Scene 2-2 由シャザーラ駕駛アイザム・ザ・サード增援，之後依劇情離隊。',
+    dangaioh: '第3部開場為ダンガイオー追加武裝スパイラルナックル。',
+  };
   const hiddenEdits = new Map();
   const hiddenControls = new Map();
   const hiddenSelections = [];
@@ -1052,10 +1062,20 @@ globalThis.ixIdentifyCompactDownload = async (data, groups, expectedHash) => {
       input.value = formatNumber(values.items?.[index] ?? TRANSFER_NUMBERS.item.min);
     });
     hiddenEdits.clear();
-    updateHidden(values.hiddenStates ?? {}, values.hiddenConcerns ?? {});
+    const part = game?.info.part;
+    const hasOriginal = mode.value === 'edit' && Boolean(values.hiddenStates);
+    let states = values.hiddenStates;
+    if (!states && part > 1) {
+      const initial = editClearFields(part, source.value, {
+        turns: TRANSFER_NUMBERS.turns.min, funds: TRANSFER_NUMBERS.funds.min,
+        exp: TRANSFER_NUMBERS.exp.min, items: counts.map(() => TRANSFER_NUMBERS.item.min),
+      });
+      states = decodeClearFields(initial, part).hiddenStates;
+    }
+    updateHidden(states ?? {}, values.hiddenConcerns ?? {}, hasOriginal);
   }
 
-  function updateHidden(states, concerns) {
+  function updateHidden(states, concerns, hasOriginal) {
     const key = game ? game.info.part + '/' + source.value : '';
     if (key !== hiddenKey) {
       hiddenKey = key;
@@ -1078,7 +1098,9 @@ globalThis.ixIdentifyCompactDownload = async (data, groups, expectedHash) => {
             if (rendered.has(option.group.id)) continue;
             rendered.add(option.group.id);
             const members = matching.filter(item => item.group?.id === option.group.id);
-            addHiddenSelection(group, 'group-' + option.group.id, option.group.title, members);
+            const title = members.length === 1 ? members[0].label :
+              option.group.id === 'puru' ? 'プル／プルツー' : option.group.title;
+            addHiddenSelection(group, 'group-' + option.group.id, title, members);
             continue;
           }
           if (option.choices) {
@@ -1109,17 +1131,7 @@ globalThis.ixIdentifyCompactDownload = async (data, groups, expectedHash) => {
       control.concern = concerns[id] ?? '';
       resetHiddenControl(id, states[id] ?? 'off');
     }
-    for (const {input, description, members, choices} of hiddenSelections) {
-      const active = members.filter(option => states[option.id] === 'on');
-      const partial = members.some(option => states[option.id] === 'partial');
-      input.value = choices ? (active.length ? 'on' : 'off') :
-        active.length > 1 || partial ? '' : active[0]?.id ?? 'none';
-      description.textContent = [
-        ...members.map(option => choices ? option.description : option.label + ' — ' + option.description),
-        active.length > 1 ? '匯入紀錄已有兩項成果。選擇「維持原樣」會完整保留。' : '',
-        partial ? '匯入紀錄只包含部分條件。選擇「維持原樣」會完整保留。' : '',
-      ].filter(Boolean).join(' ');
-    }
+    for (const selection of hiddenSelections) selection.reset(states, hasOriginal);
     field('hidden').hidden = hiddenControls.size + hiddenSelections.length === 0;
   }
 
@@ -1127,24 +1139,80 @@ globalThis.ixIdentifyCompactDownload = async (data, groups, expectedHash) => {
     const label = document.createElement('label');
     const input = document.createElement('select');
     const description = document.createElement('small');
+    const outcomes = new Map();
+    let original;
+    label.className = 'c2-event-choice';
     input.id = 'c2-event-' + id;
     description.id = input.id + '-description';
     input.setAttribute('aria-describedby', description.id);
+    description.setAttribute('aria-live', 'polite');
     if (choices) {
-      for (const value of ['off', 'on']) input.add(new Option(choices[value], value));
+      const mazinger = id === 'mazinger-team';
+      if (mazinger) title += '（宇宙隊）';
+      for (const value of mazinger ? ['on', 'off'] : ['off', 'on']) {
+        const name = choices[value];
+        const result = mazinger
+          ? game.info.part === 2
+            ? '第2部「怒りの魔神」由' + name + '加入宇宙隊。'
+            : '繼承的宇宙隊為' + name + '，第3部開場地上隊為' +
+              choices[value === 'on' ? 'off' : 'on'] + '。'
+          : game.info.part === 2
+            ? '轉存' + name + '的分支，供第3部繼承。'
+            : '影響開場聖戰士隊伍，於「海と大地を貫いたとき」取得' + name + '及シルキー＝マウ。';
+        outcomes.set(value, {name, result});
+      }
     } else {
-      input.add(new Option('維持原樣', ''));
-      input.add(new Option('不指定', 'none'));
-      for (const {id, label} of members) input.add(new Option(label, id));
+      const single = members.length === 1;
+      const preserved = members.some(member => member.id === 'gato')
+        ? '若原紀錄有グレミー生存事件，仍會保留。' : '';
+      outcomes.set('none', {
+        name: single ? '未達成' : '皆未達成',
+        result: (single ? '不帶入此項前作成果。' : '不帶入上述前作成果。') + preserved,
+      });
+      for (const key of hiddenOutcomeOrder) {
+        const member = members.find(option => option.id === key);
+        if (member) outcomes.set(key, {
+          name: hiddenOutcomeLabels[key] ?? member.label,
+          result: hiddenOutcomeDescriptions[key] + (key === 'psyco' ? preserved : ''),
+        });
+      }
     }
     label.append(document.createTextNode(title), input);
     container.append(label, description);
-    hiddenSelections.push({input, description, members, choices});
+    const describe = () => {
+      description.textContent = input.selectedOptions[0].dataset.result;
+    };
+    hiddenSelections.push({reset(states, hasOriginal) {
+      const active = [...outcomes.keys()].filter(key => states[key] === 'on');
+      const partial = members.filter(member => states[member.id] === 'partial');
+      const special = active.length > 1 || partial.length > 0;
+      const initial = choices ? (states[id] === 'on' ? 'on' : 'off') :
+        special ? '' : active[0] ?? 'none';
+      original = hasOriginal ? initial : undefined;
+      input.replaceChildren();
+      const add = (value, {name, result}) => {
+        const option = new Option(name + (value === original ? '（原紀錄）' : ''), value);
+        option.dataset.result = result;
+        input.add(option);
+      };
+      if (hasOriginal && special) {
+        const names = active.map(key => outcomes.get(key).name)
+          .concat(partial.map(({id, label}) => (id === 'gato' ? 'ガトー' : label) + '（部分條件）'));
+        add('', {
+          name: partial.length ? (active.length ? '成果與部分條件' : '部分條件') : '共存成果',
+          result: '依原紀錄保留' + names.join('、') + '。',
+        });
+      }
+      for (const [value, outcome] of outcomes) add(value, outcome);
+      input.value = initial;
+      describe();
+    }});
     input.addEventListener('change', () => {
       for (const {id} of members) {
-        if (input.value === '') hiddenEdits.delete(id);
+        if (input.value === original) hiddenEdits.delete(id);
         else hiddenEdits.set(id, choices ? input.value === 'on' : input.value === id);
       }
+      describe();
       invalidate();
       refresh();
     });
