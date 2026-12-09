@@ -63,8 +63,6 @@ const HIDDEN_REWARD_PATCH = [
 const EXPERIENCE_PATCH = [
   [0x1f9e92, '53 51 52 56 57', 'e9 2b 53 90 90'],
   [0x1ff1c0, null, '53 51 52 56 57 e8 08 00 e9 cc ac'],
-  // Scale CX:BX before narrowing, capped at FFFF. Preserve AX (pilot ID).
-  [0x1ff1d0, null, '09 c9 75 0a 81 fb 99 19 77 04 6b db 0a c3 bb ff ff 31 c9 c3'],
   // MAP: saturating 025E += AX. Compare remaining headroom before adding.
   [0x154611, '36 01 06 5e 02', '9a e8 f1 00 f0'],
   [0x1ff1e8, null, '50 f7 d0 36 39 06 5e 02 77 09 f7 d0 36 01 06 5e 02 58 cb 36 c7 06 5e 02 ff ff f9 58 cb'],
@@ -77,6 +75,20 @@ const EXPERIENCE_PATCH = [
   const bytes = hex(after);
   return {at, before: before ? hex(before) : new Uint8Array(bytes.length).fill(255), after: bytes};
 });
+
+const EXPERIENCE_SCALE_AT = 0x1ff1d0;
+const EXPERIENCE_SCALE_ORIGINAL = new Uint8Array(21).fill(255);
+const EXPERIENCE_SCALES = new Map([[10, hex('09 c9 75 0a 81 fb 99 19 77 04 6b db 0a c3 bb ff ff 31 c9 c3 ff')]]);
+for (const multiplier of [100, 1000]) {
+  // Range-check CX:BX before multiplying. The low word is then exact.
+  const limit = Math.floor(0xffff / multiplier);
+  EXPERIENCE_SCALES.set(multiplier, Uint8Array.of(
+    0x09, 0xc9, 0x75, 0x0b, 0x81, 0xfb, limit & 0xff, limit >> 8,
+    0x77, 0x05, 0x69, 0xdb, multiplier & 0xff, multiplier >> 8, 0xc3,
+    0xbb, 0xff, 0xff, 0x31, 0xc9, 0xc3,
+  ));
+}
+const EXPERIENCE_MULTIPLIERS = Object.freeze([...EXPERIENCE_SCALES.keys()]);
 
 function hex(value) {
   const compact = value.replace(/\s+/g, '');
@@ -176,10 +188,14 @@ async function inspectTypeRom(input, manifest) {
   } else if (!HIDDEN_REWARD_PATCH.every(({at, before}) => equalAt(source, at, before))) {
     throw new Error('Unknown or incomplete clear reward patch');
   }
-  const experienceBoost = EXPERIENCE_PATCH.every(({at, after}) => equalAt(source, at, after));
+  const experienceMultiplier = EXPERIENCE_MULTIPLIERS.find(multiplier =>
+    equalAt(source, EXPERIENCE_SCALE_AT, EXPERIENCE_SCALES.get(multiplier))) ?? null;
+  const experienceBoost = experienceMultiplier !== null && EXPERIENCE_PATCH.every(({at, after}) => equalAt(source, at, after));
   if (experienceBoost) {
     for (const {at, before} of EXPERIENCE_PATCH) setAt(source, at, before);
-  } else if (!EXPERIENCE_PATCH.every(({at, before}) => equalAt(source, at, before))) {
+    setAt(source, EXPERIENCE_SCALE_AT, EXPERIENCE_SCALE_ORIGINAL);
+  } else if (!equalAt(source, EXPERIENCE_SCALE_AT, EXPERIENCE_SCALE_ORIGINAL) ||
+             !EXPERIENCE_PATCH.every(({at, before}) => equalAt(source, at, before))) {
     throw new Error('Unknown or incomplete experience patch');
   }
   let existingPatchSegments = 0;
@@ -196,7 +212,7 @@ async function inspectTypeRom(input, manifest) {
   }
   writeChecksum(source);
   if (await sha256(source) !== manifest.baseSha256) throw new Error('ROM source does not match COMPACT Japan mono');
-  return {kind, settings, existingPatchSegments, unlimitedParts, hiddenRewards, experienceBoost};
+  return {kind, settings, existingPatchSegments, unlimitedParts, hiddenRewards, experienceBoost, experienceMultiplier};
 }
 
 async function applyUnlimitedParts(input, manifest) {
@@ -215,10 +231,13 @@ async function applyHiddenRewards(input, manifest) {
   return output;
 }
 
-async function applyExperienceBoost(input, manifest) {
+async function applyExperienceBoost(input, manifest, multiplier = 10) {
+  const scale = EXPERIENCE_SCALES.get(multiplier);
+  if (!scale) throw new Error('Unsupported experience multiplier');
   await inspectTypeRom(input, manifest);
   const output = input.slice();
   for (const {at, after} of EXPERIENCE_PATCH) setAt(output, at, after);
+  setAt(output, EXPERIENCE_SCALE_AT, scale);
   writeChecksum(output);
   return output;
 }
@@ -255,7 +274,7 @@ async function applyTypeSettings(input, changes, manifest, {mode = 'merge'} = {}
   return {rom: output, settings, existingPatchSegments: prior.existingPatchSegments};
 }
 
-globalThis.IxCompactTypeEngine={inspectTypeRom,applyTypeSettings,applyUnlimitedParts,applyHiddenRewards,applyExperienceBoost};
+globalThis.IxCompactTypeEngine={inspectTypeRom,applyTypeSettings,applyUnlimitedParts,applyHiddenRewards,applyExperienceBoost,EXPERIENCE_MULTIPLIERS};
 globalThis.IxCompactTypeManifest={"format":"compact1-spirit-type-v1","baseSha256":"e060ed3db1f14f98c829c938485aee6a79999b1e948a2b4b719f6565099eb2f6","romSize":2097152,"people":[{"id":0,"name":"兜甲児","record":0,"runtimeIndex":1},{"id":1,"name":"ボス","record":4,"runtimeIndex":5},{"id":2,"name":"弓さやか","record":5,"runtimeIndex":6},{"id":3,"name":"剣鉄也","record":7,"runtimeIndex":8},{"id":4,"name":"炎ジュン","record":8,"runtimeIndex":9},{"id":5,"name":"人工知能（ミネルバX）","record":165,"runtimeIndex":166},{"id":6,"name":"藤原忍","record":10,"runtimeIndex":11},{"id":7,"name":"結城沙羅","record":11,"runtimeIndex":12},{"id":8,"name":"式部雅人","record":12,"runtimeIndex":13},{"id":9,"name":"司馬亮","record":13,"runtimeIndex":14},{"id":10,"name":"車弁慶","record":14,"runtimeIndex":15},{"id":11,"name":"早乙女ミチル","record":15,"runtimeIndex":16},{"id":12,"name":"ジャック＝キング","record":16,"runtimeIndex":17},{"id":13,"name":"神隼人","record":17,"runtimeIndex":18},{"id":14,"name":"流竜馬","record":18,"runtimeIndex":19},{"id":15,"name":"メリー＝キング","record":19,"runtimeIndex":20},{"id":16,"name":"胡蝶鬼","record":20,"runtimeIndex":21},{"id":17,"name":"鉄甲鬼","record":21,"runtimeIndex":22},{"id":18,"name":"アイザム","record":144,"runtimeIndex":145},{"id":19,"name":"和泉ナナ","record":145,"runtimeIndex":146},{"id":20,"name":"夕月京四郎","record":23,"runtimeIndex":24},{"id":21,"name":"リヒテル","record":24,"runtimeIndex":25},{"id":22,"name":"竜崎一矢","record":25,"runtimeIndex":26},{"id":23,"name":"神宮寺力","record":27,"runtimeIndex":28},{"id":24,"name":"ひびき洸","record":28,"runtimeIndex":29},{"id":25,"name":"ギャリソン時田","record":29,"runtimeIndex":30},{"id":26,"name":"三条レイカ","record":148,"runtimeIndex":149},{"id":27,"name":"破嵐万丈","record":32,"runtimeIndex":33},{"id":28,"name":"ビューティフル＝タチバナ","record":149,"runtimeIndex":150},{"id":29,"name":"ララァ＝スン","record":38,"runtimeIndex":39},{"id":30,"name":"エマ＝シーン","record":41,"runtimeIndex":42},{"id":31,"name":"カミーユ＝ビダン","record":44,"runtimeIndex":45},{"id":32,"name":"クワトロ＝バジーナ","record":45,"runtimeIndex":46},{"id":33,"name":"ファ＝ユイリィ","record":54,"runtimeIndex":55},{"id":34,"name":"フォウ＝ムラサメ","record":161,"runtimeIndex":162},{"id":35,"name":"ロザミア＝バダム","record":162,"runtimeIndex":163},{"id":36,"name":"エルピー＝プル","record":62,"runtimeIndex":63},{"id":37,"name":"ジュドー＝アーシタ","record":65,"runtimeIndex":66},{"id":38,"name":"プルツー","record":66,"runtimeIndex":67},{"id":39,"name":"リィナ＝アーシタ","record":159,"runtimeIndex":160},{"id":40,"name":"ルー＝ルカ","record":69,"runtimeIndex":70},{"id":41,"name":"クリスチーナ＝マッケンジー","record":70,"runtimeIndex":71},{"id":42,"name":"バーナード＝ワイズマン","record":71,"runtimeIndex":72},{"id":43,"name":"アナベル＝ガトー","record":72,"runtimeIndex":73},{"id":44,"name":"コウ＝ウラキ","record":74,"runtimeIndex":75},{"id":45,"name":"サウス＝バニング","record":75,"runtimeIndex":76},{"id":46,"name":"アムロ＝レイ","record":33,"runtimeIndex":34},{"id":47,"name":"クェス＝パラヤ","record":79,"runtimeIndex":80},{"id":48,"name":"チェーン＝アギ","record":82,"runtimeIndex":83},{"id":49,"name":"ブライト＝ノア","record":36,"runtimeIndex":37},{"id":50,"name":"シーブック＝アノー","record":85,"runtimeIndex":86},{"id":51,"name":"セシリー＝フェアチャイルド","record":86,"runtimeIndex":87},{"id":52,"name":"カトル＝ラバーバ＝ウイナー","record":87,"runtimeIndex":88},{"id":53,"name":"ゼクス＝マーキス","record":88,"runtimeIndex":89},{"id":54,"name":"張五飛","record":89,"runtimeIndex":90},{"id":55,"name":"デュオ＝マックスウェル","record":90,"runtimeIndex":91},{"id":56,"name":"トロワ＝バートン","record":93,"runtimeIndex":94},{"id":57,"name":"ヒイロ＝ユイ","record":94,"runtimeIndex":95},{"id":58,"name":"ルクレツィア＝ノイン","record":96,"runtimeIndex":97},{"id":59,"name":"エル＝フィノ","record":155,"runtimeIndex":156},{"id":60,"name":"ショウ＝ザマ","record":104,"runtimeIndex":105},{"id":61,"name":"チャム＝ファウ","record":108,"runtimeIndex":109},{"id":62,"name":"トッド＝ギネス","record":109,"runtimeIndex":110},{"id":63,"name":"ニー＝ギブン","record":111,"runtimeIndex":112},{"id":64,"name":"ベル＝アール","record":156,"runtimeIndex":157},{"id":65,"name":"マーベル＝フローズン","record":117,"runtimeIndex":118},{"id":66,"name":"リムル＝ルフト","record":157,"runtimeIndex":158},{"id":67,"name":"ガウ＝ハ＝レッシィ","record":122,"runtimeIndex":123},{"id":68,"name":"ギャブレット＝ギャブレー","record":123,"runtimeIndex":124},{"id":69,"name":"クワサン＝オリビー","record":158,"runtimeIndex":159},{"id":70,"name":"ダバ＝マイロード","record":125,"runtimeIndex":126},{"id":71,"name":"ハッシャ＝モッシャ","record":128,"runtimeIndex":129},{"id":72,"name":"ファンネリア＝アム","record":129,"runtimeIndex":130},{"id":73,"name":"フル＝フラット","record":130,"runtimeIndex":131},{"id":74,"name":"ミラウー＝キャオ","record":135,"runtimeIndex":136},{"id":75,"name":"リリス＝ファウ","record":137,"runtimeIndex":138}],"existingPatches":[{"offset":1572096,"before":"000101050a0f0f1414191e1e1e1e23282828282828325a323c5046465a6464","after":"00010101010101010101010101010101010101010101010101010101010101"},{"offset":1927822,"before":"c8c8c8c8c8c8c8c8c8c80a0a0a0a0a141414141405050505050a0a0a0a0f646464646496969696c80a0a0a0a0a1414141414","after":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},{"offset":1928588,"before":"d007a00f7017401f10275046204ea8613075b888e803dc05dc05d007d00788131027983a204e30758813401f1027e02e983a204ec05d606d007d8890b80b8813401f1027983ad85978693075007de880e803dc05dc05d007d00788131027102710271027","after":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},{"offset":1929452,"before":"d007a00f7017401f1027b0369065b888409cc8afa00f401fe02e803e204ec05d7094c8afd8d6e8fd88131027983a204ea861b88850c360ea7011803832324b4b4b4b4b4b646432324b4b4b4b6464649632324b4b646464649696","after":"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},{"offset":1931584,"before":"c800900158022003e803b004780540060807d0070a141e2832465a6e8296","after":"f401e803dc05d007c409b80bac0da00f9411881314283c5064788ca0b4c8"},{"offset":2044220,"before":"6400c8002c019001f4018a022003b6034c04140505000a000f001400190023002d003700410050000a0014001e002800320046005a006e0082009600","after":"f401e803dc05d007c409b80bac0da00f94118813320064009600c800fa002c015e019001c201f401320064009600c800fa002c015e019001c201f401"},{"offset":2076433,"before":"6400c8005e01f4018a022003b6034c041405dc056400c8005e01f4018a022003e803b0047805a4066400c8005e01f401bc0284034c04140540066c07c800900158022003e803b00414057805dc05","after":"f401e803dc05d007c409b80bac0da00f94118813f401e803dc05d007c409b80bac0da00f94118813f401e803dc05d007c409b80bac0da00f94118813f401e803dc05d007c409b80bac0da00f9411"}]};
 (() => {
   'use strict';
@@ -281,12 +300,21 @@ globalThis.IxCompactTypeManifest={"format":"compact1-spirit-type-v1","baseSha256
   rewardsRow.innerHTML='<td><input id="cmod-hidden-toggle" data-cmod-option="hidden" type="checkbox" aria-label="隱藏機體"></td><td>隱藏機體</td><td>隱藏機體改為必得（不含說得及換乘）</td><td></td>';
   const experienceRow=document.createElement('tr');
   experienceRow.id='cmod-experience-row';
-  experienceRow.innerHTML='<td><input id="cmod-experience-toggle" data-cmod-option="experience" type="checkbox" aria-label="經驗加倍"></td><td>經驗加倍</td><td>我方取得經驗值提升至10倍。</td><td></td>';
+  const experienceOptions=engine.EXPERIENCE_MULTIPLIERS.map(multiplier=>
+    `<label><input type="radio" name="cmod-experience-rate" value="${multiplier}" disabled${multiplier===10?' checked':''}>${multiplier} 倍</label>`).join('');
+  experienceRow.innerHTML='<td><input id="cmod-experience-toggle" data-cmod-option="experience" type="checkbox" aria-label="經驗加倍"></td><td>經驗加倍</td>'+
+    `<td><div class="cmod-experience-options"><span>我方取得經驗值</span><span class="cmod-experience-rates" role="radiogroup" aria-label="經驗值倍率">${experienceOptions}</span></div></td><td></td>`;
   publicOptions.append(experienceRow,partsRow,rewardsRow);
   const experienceToggle=$('cmod-experience-toggle');
   const partsToggle=$('cmod-parts-toggle');
   const rewardsToggle=$('cmod-hidden-toggle');
-  for(const input of [experienceToggle,partsToggle,rewardsToggle]) input.addEventListener('change',()=>globalThis.IxCompactRefresh?.());
+  const experienceRates=experienceRow.querySelectorAll('input[type="radio"]');
+  function syncExperienceRates(){
+    for(const radio of experienceRates) radio.disabled=!experienceToggle.checked;
+  }
+  experienceToggle.addEventListener('change',syncExperienceRates);
+  for(const id of ['cmod-all','cmod-none']) $(id).addEventListener('click',syncExperienceRates);
+  for(const input of [experienceToggle,...experienceRates,partsToggle,rewardsToggle]) input.addEventListener('change',()=>globalThis.IxCompactRefresh?.());
   let current=people[0], selections={}, cloudValues=null, cloudRevision=0, generation=0;
   const full=()=>Object.fromEntries(people.map(p=>[String(p.id),selections[p.id]||'original']));
   const count=()=>Object.keys(selections).length;
@@ -409,7 +437,8 @@ globalThis.IxCompactTypeManifest={"format":"compact1-spirit-type-v1","baseSha256
     return engine.applyTypeSettings(bytes,selections,manifest,{mode:'replace'});
   };
   globalThis.IxCompactExperienceSelected=()=>experienceToggle.checked;
-  globalThis.IxCompactExperienceApply=bytes=>engine.applyExperienceBoost(bytes,manifest);
+  globalThis.IxCompactExperienceApply=bytes=>engine.applyExperienceBoost(bytes,manifest,
+    Number(experienceRow.querySelector('input[type="radio"]:checked').value));
   globalThis.IxCompactRewardsSelected=()=>rewardsToggle.checked;
   globalThis.IxCompactRewardsApply=bytes=>engine.applyHiddenRewards(bytes,manifest);
   globalThis.IxCompactPartsSelected=()=>partsToggle.checked;
