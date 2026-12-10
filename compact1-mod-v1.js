@@ -43,9 +43,59 @@ code.set([tableAddress & 255, tableAddress >> 8], 12);
 code[15] = rewardTable.length / 7;
 const rewardPayload = Uint8Array.of(...code, ...rewardTable);
 
-const COMPACT_REWARD_PATCH = [
+const UNANNOUNCED_REWARD_PATCH = [
   {at: 0x1e5d8c, before: rewardBytes('26 8a 05 47 26 8a 25'), after: rewardBytes('9a 60 f2 00 f0 90 90')},
   {at: REWARD_CODE_AT, before: new Uint8Array(rewardPayload.length).fill(255), after: rewardPayload},
+];
+
+// Original dialogue IDs, ordered like the unit rows above, and the original
+// low-bank branch destinations of each displaced post-award condition.
+const rewardNotices = [
+  [[0x3cc], 0x606f], [[0x3e0], 0x76f1],
+  [[0x3ce, 0x3cd], 0x8490], [[0x3cf], 0x93ac],
+  [[0x3d0], 0xa2b4], [[0x3d1, 0x3d2], 0xbe70],
+  [[0x3d3, 0x3d4], 0xc815], [[0x3d5, 0x3d6], 0xe820],
+];
+const scriptAt = 0x7f992;
+const script = [];
+const jumpTo = address => [0x09, address & 255, address >> 8];
+const paths = COMPACT_REWARD_STAGES.map(([stage, anchor, units], stageIndex) => {
+  const [messages, outcome] = rewardNotices[stageIndex];
+  const entry = (scriptAt & 65535) + script.length;
+  const condition = [0x08, 0x01, 0x01, 0x42, 0x02, 0x00, 0x00, outcome & 255, outcome >> 8];
+  for (const [i, [slot, index, id, model]] of units.entries()) {
+    // This private 08 operand encoding delegates the join to D000:7AAE.
+    // It falls through to the original open/text/wait/close sequence only
+    // after the roster changed from inactive to active.
+    const message = messages[i];
+    const next = (scriptAt & 65535) + script.length + 20;
+    script.push(0x08, 0xff, 0x7f, stage - 1, index, id, model, slot, next & 255, next >> 8,
+      0x00, 0x02, 0x28, message & 255, message >> 8, 0xfe, 0x04, 0xfe, 0x00, 0x03);
+  }
+  script.push(...condition, ...jumpTo(anchor + condition.length));
+  return {at: 0x70000 + anchor, before: Uint8Array.from(condition.slice(0, 3)), after: Uint8Array.from(jumpTo(entry))};
+});
+
+// Stock 08 reads its original operands and clears carry. Private 08 commits
+// the next script pointer, sets carry and returns to the stock dispatch loop.
+// Preserve registers, the four native join scratch words and the script bank.
+const notificationGuard = rewardBytes(`
+  36 80 3e 75 08 e7 75 0d 26 80 3d ff 75 07 26 80 7d
+  01 7f 74 09 26 8a 05 47 26 8a 25 f8 cb 60 06 26 8a
+  45 02 36 38 06 48 02 75 6e 31 c0 26 8a 45 03 26 8b
+  5d 04 31 d2 26 8a 55 06 9a 12 6e 00 f0 26 80 7e 00
+  00 75 52 26 39 5e 01 75 4c 36 ff 36 00 02 36 ff 36
+  02 02 36 ff 36 04 02 36 ff 36 06 02 36 c7 06 00 02
+  ff ff 36 c7 06 02 02 ff ff 9a ae 7a 00 d0 36 8f 06
+  06 02 36 8f 06 04 02 36 8f 06 02 02 36 8f 06 00 02
+  b0 e7 e6 c3 26 f6 46 00 01 74 06 07 83 c7 09 eb 05
+  07 26 8b 7d 07 36 89 3e 77 08 8b ec 89 7e 00 61 f9 cb
+`);
+const COMPACT_REWARD_PATCH = [
+  ...paths,
+  {at: scriptAt, before: new Uint8Array(script.length).fill(255), after: Uint8Array.from(script)},
+  {at: 0x1e5d8c, before: rewardBytes('26 8a 05 47 26 8a 25'), after: rewardBytes('9a 60 f3 00 f0 72 55')},
+  {at: 0x1ff360, before: new Uint8Array(notificationGuard.length).fill(255), after: notificationGuard},
 ];
 
 /** COMPACT (Japan, mono) TYPE ROM engine. Browser ES module; no external dependencies. */
@@ -231,9 +281,14 @@ async function inspectTypeRom(input, manifest) {
   } else if (!PARTS_PATCH.every(({at, before}) => equalAt(source, at, before))) {
     throw new Error('Unknown or incomplete parts patch');
   }
-  const legacyHiddenRewards = normalizeRewardPatch(source, LEGACY_HIDDEN_REWARD_PATCH);
-  const hiddenRewards = normalizeRewardPatch(source, COMPACT_REWARD_PATCH);
-  if (legacyHiddenRewards && hiddenRewards) throw new Error('Conflicting clear reward patches');
+  const rewardPatch = rewardPatchOf(source);
+  const legacyHiddenRewards = rewardPatch === LEGACY_HIDDEN_REWARD_PATCH;
+  const hiddenRewards = Boolean(rewardPatch && !legacyHiddenRewards);
+  const rewardNotifications = rewardPatch === COMPACT_REWARD_PATCH;
+  if (rewardPatch) for (const {at, before} of rewardPatch) setAt(source, at, before);
+  if (!rewardPatches.every(patch => patch.every(({at, before}) => equalAt(source, at, before)))) {
+    throw new Error('Unknown, incomplete or conflicting clear reward patch');
+  }
   const experienceMultiplier = EXPERIENCE_MULTIPLIERS.find(multiplier =>
     equalAt(source, EXPERIENCE_SCALE_AT, EXPERIENCE_SCALES.get(multiplier))) ?? null;
   const experienceBoost = experienceMultiplier !== null && EXPERIENCE_PATCH.every(({at, after}) => equalAt(source, at, after));
@@ -258,14 +313,12 @@ async function inspectTypeRom(input, manifest) {
   }
   writeChecksum(source);
   if (await sha256(source) !== manifest.baseSha256) throw new Error('ROM source does not match COMPACT Japan mono');
-  return {kind, settings, existingPatchSegments, unlimitedParts, hiddenRewards, legacyHiddenRewards, experienceBoost, experienceMultiplier};
+  return {kind, settings, existingPatchSegments, unlimitedParts, hiddenRewards, legacyHiddenRewards, rewardNotifications, experienceBoost, experienceMultiplier};
 }
 
-function normalizeRewardPatch(rom, patch) {
-  if (patch.every(({at, before}) => equalAt(rom, at, before))) return false;
-  if (!patch.every(({at, after}) => equalAt(rom, at, after))) throw new Error('Unknown or incomplete clear reward patch');
-  for (const {at, before} of patch) setAt(rom, at, before);
-  return true;
+const rewardPatches = [COMPACT_REWARD_PATCH, UNANNOUNCED_REWARD_PATCH, LEGACY_HIDDEN_REWARD_PATCH];
+function rewardPatchOf(rom) {
+  return rewardPatches.find(patch => patch.every(({at, after}) => equalAt(rom, at, after)));
 }
 
 async function applyUnlimitedParts(input, manifest) {
@@ -284,10 +337,10 @@ async function applyHiddenRewards(input, manifest) {
 }
 
 async function restoreOriginalRewards(input, manifest) {
-  const {hiddenRewards, legacyHiddenRewards} = await inspectTypeRom(input, manifest);
+  await inspectTypeRom(input, manifest);
   const output = input.slice();
-  if (hiddenRewards || legacyHiddenRewards) {
-    const patch = hiddenRewards ? COMPACT_REWARD_PATCH : LEGACY_HIDDEN_REWARD_PATCH;
+  const patch = rewardPatchOf(output);
+  if (patch) {
     for (const {at, before} of patch) setAt(output, at, before);
     writeChecksum(output);
   }
