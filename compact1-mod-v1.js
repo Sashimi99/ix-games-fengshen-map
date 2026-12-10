@@ -1,4 +1,53 @@
 (()=>{
+// Stage number, original reward slot, roster index, registration ID, model ID.
+// Each group's script anchor is the first outcome branch after all original awards.
+const COMPACT_REWARD_STAGES = [
+  [4, 0x6059, [[0x1e, 87, 0xbc, 0x70]]],
+  [8, 0x76db, [[0x1f, 82, 0xb3, 0x4d]]],
+  [11, 0x847a, [[0x1b, 43, 0x53, 0x53], [0x1c, 88, 0xbd, 0x90]]],
+  [14, 0x9396, [[0x22, 93, 0xc2, 0x80]]],
+  [17, 0xa29e, [[0x21, 89, 0xbe, 0x72]]],
+  [22, 0xbe5a, [[0x1d, 90, 0xbf, 0x30], [0x1c, 91, 0xc0, 0x2f]]],
+  [24, 0xc7ff, [[0x1c, 52, 0x5d, 0x5d], [0x1d, 92, 0xc1, 0x8f]]],
+  [30, 0xe80a, [[0x1b, 51, 0x5c, 0x5c], [0x1c, 75, 0x7f, 0x7f]]],
+];
+
+function rewardBytes(source) {
+  return Uint8Array.from(source.trim().split(/\s+/), byte => parseInt(byte, 16));
+}
+
+// Opcode 08 entry in E000, with ES:DI at the first operand. Match bank E7,
+// operand pointer and current scenario. Call the unmodified D000:7AAE join
+// routine only for an inactive matching roster identity. Restore its scratch
+// words and mapping, then replay the original instructions displaced by lcall.
+const code = rewardBytes(`
+  9c 60 06 36 80 3e 75 08 e7 75 7c be 00 00 b9 00 00
+  2e 3b 3c 75 6c 2e 8a 44 02 36 38 06 48 02 75 61
+  31 c0 2e 8a 44 03 9a 12 6e 00 f0 26 80 7e 00 00 75 4f
+  2e 8b 44 04 26 39 46 01 75 45
+  36 ff 36 00 02 36 ff 36 02 02 36 ff 36 04 02 36 ff 36 06 02
+  36 c7 06 00 02 ff ff 36 c7 06 02 02 ff ff
+  31 d2 2e 8a 54 06 9a ae 7a 00 d0
+  36 8f 06 06 02 36 8f 06 04 02 36 8f 06 02 02 36 8f 06 00 02
+  b0 e7 e6 c3 83 c6 07 e2 8a
+  07 61 9d 26 8a 05 47 26 8a 25 cb
+`);
+const rewardTable = COMPACT_REWARD_STAGES.flatMap(([stage, anchor, units]) =>
+  units.flatMap(([slot, index, id, model]) => {
+    const operand = anchor + 1;
+    return [operand & 255, operand >> 8, stage - 1, index, id, model, slot];
+  }));
+const REWARD_CODE_AT = 0x1ff260;
+const tableAddress = (REWARD_CODE_AT & 65535) + code.length;
+code.set([tableAddress & 255, tableAddress >> 8], 12);
+code[15] = rewardTable.length / 7;
+const rewardPayload = Uint8Array.of(...code, ...rewardTable);
+
+const COMPACT_REWARD_PATCH = [
+  {at: 0x1e5d8c, before: rewardBytes('26 8a 05 47 26 8a 25'), after: rewardBytes('9a 60 f2 00 f0 90 90')},
+  {at: REWARD_CODE_AT, before: new Uint8Array(rewardPayload.length).fill(255), after: rewardPayload},
+];
+
 /** COMPACT (Japan, mono) TYPE ROM engine. Browser ES module; no external dependencies. */
 const SIZE = 2097152;
 const HOOK = 0x1fa9ae;
@@ -25,7 +74,7 @@ const PARTS_PATCH = [
 // Bank E7 clear-reward scripts, indexed by scenario-local unit slot. Each copy
 // keeps the original draw/rank branch and its payouts, adds missing unit awards
 // through opcode 3C, then jumps back to the original continuation.
-const HIDDEN_REWARD_PATCH = [
+const LEGACY_HIDDEN_REWARD_PATCH = [
   [0x75fb5, '38c05f', '0992f9'], // stage 4, slots 1e
   [0x77662, '152303', '0932fa'], // stage 8, slots 1f
   [0x7840c, '381784', '0990fa'], // stage 11, slots 1b/1c
@@ -182,12 +231,9 @@ async function inspectTypeRom(input, manifest) {
   } else if (!PARTS_PATCH.every(({at, before}) => equalAt(source, at, before))) {
     throw new Error('Unknown or incomplete parts patch');
   }
-  const hiddenRewards = HIDDEN_REWARD_PATCH.every(({at, after}) => equalAt(source, at, after));
-  if (hiddenRewards) {
-    for (const {at, before} of HIDDEN_REWARD_PATCH) setAt(source, at, before);
-  } else if (!HIDDEN_REWARD_PATCH.every(({at, before}) => equalAt(source, at, before))) {
-    throw new Error('Unknown or incomplete clear reward patch');
-  }
+  const legacyHiddenRewards = normalizeRewardPatch(source, LEGACY_HIDDEN_REWARD_PATCH);
+  const hiddenRewards = normalizeRewardPatch(source, COMPACT_REWARD_PATCH);
+  if (legacyHiddenRewards && hiddenRewards) throw new Error('Conflicting clear reward patches');
   const experienceMultiplier = EXPERIENCE_MULTIPLIERS.find(multiplier =>
     equalAt(source, EXPERIENCE_SCALE_AT, EXPERIENCE_SCALES.get(multiplier))) ?? null;
   const experienceBoost = experienceMultiplier !== null && EXPERIENCE_PATCH.every(({at, after}) => equalAt(source, at, after));
@@ -212,7 +258,14 @@ async function inspectTypeRom(input, manifest) {
   }
   writeChecksum(source);
   if (await sha256(source) !== manifest.baseSha256) throw new Error('ROM source does not match COMPACT Japan mono');
-  return {kind, settings, existingPatchSegments, unlimitedParts, hiddenRewards, experienceBoost, experienceMultiplier};
+  return {kind, settings, existingPatchSegments, unlimitedParts, hiddenRewards, legacyHiddenRewards, experienceBoost, experienceMultiplier};
+}
+
+function normalizeRewardPatch(rom, patch) {
+  if (patch.every(({at, before}) => equalAt(rom, at, before))) return false;
+  if (!patch.every(({at, after}) => equalAt(rom, at, after))) throw new Error('Unknown or incomplete clear reward patch');
+  for (const {at, before} of patch) setAt(rom, at, before);
+  return true;
 }
 
 async function applyUnlimitedParts(input, manifest) {
@@ -224,10 +277,20 @@ async function applyUnlimitedParts(input, manifest) {
 }
 
 async function applyHiddenRewards(input, manifest) {
-  await inspectTypeRom(input, manifest);
-  const output = input.slice();
-  for (const {at, after} of HIDDEN_REWARD_PATCH) setAt(output, at, after);
+  const output = await restoreOriginalRewards(input, manifest);
+  for (const {at, after} of COMPACT_REWARD_PATCH) setAt(output, at, after);
   writeChecksum(output);
+  return output;
+}
+
+async function restoreOriginalRewards(input, manifest) {
+  const {hiddenRewards, legacyHiddenRewards} = await inspectTypeRom(input, manifest);
+  const output = input.slice();
+  if (hiddenRewards || legacyHiddenRewards) {
+    const patch = hiddenRewards ? COMPACT_REWARD_PATCH : LEGACY_HIDDEN_REWARD_PATCH;
+    for (const {at, before} of patch) setAt(output, at, before);
+    writeChecksum(output);
+  }
   return output;
 }
 
@@ -274,7 +337,294 @@ async function applyTypeSettings(input, changes, manifest, {mode = 'merge'} = {}
   return {rom: output, settings, existingPatchSegments: prior.existingPatchSegments};
 }
 
-globalThis.IxCompactTypeEngine={inspectTypeRom,applyTypeSettings,applyUnlimitedParts,applyHiddenRewards,applyExperienceBoost,EXPERIENCE_MULTIPLIERS};
+
+const SLOTS = [
+  {start: 0x3ccd, clear: 0x3d01, roster: 0x4cc3, parts: 0x5953, signature: 0x5967}, // Continue
+  {start: 0x596b, clear: 0x5971, roster: 0x5997, parts: 0x6627, signature: 0x663b},
+  {start: 0x663f, clear: 0x6645, roster: 0x666b, parts: 0x72fb, signature: 0x730f},
+  {start: 0x7313, clear: 0x7319, roster: 0x733f, parts: 0x7fcf, signature: 0x7fe3},
+];
+const LIVE_PARTS = 0x3cb5;
+const SIGNATURE = 0x007b;
+const word = (sram, offset) => sram[offset] | (sram[offset + 1] << 8);
+function putWord(sram, offset, value) {
+  sram[offset] = value & 255;
+  sram[offset + 1] = value >>> 8;
+}
+
+// D000:A0CE sums groups of eight little-endian words with 16-bit wrap.
+function compactSaveChecksum(sram, start, checksumAt) {
+  let sum = 0;
+  for (let block = start; block < checksumAt - 18; block += 16) {
+    for (let offset = block; offset < block + 16; offset += 2) {
+      sum = (sum + word(sram, offset)) & 65535;
+    }
+  }
+  return sum;
+}
+
+function earnedCompactRewards(sram, slot) {
+  return COMPACT_REWARD_STAGES.flatMap(([stage, , units]) => {
+    const bit = stage - 1;
+    if (!(sram[slot.clear + (bit >> 3)] & (1 << (bit & 7)))) return [];
+    return units.flatMap(([, index, id, model]) => {
+      const offset = slot.roster + 15 * index;
+      return sram[offset] === 0 && sram[offset + 1] === id && sram[offset + 2] === model ? [offset] : [];
+    });
+  });
+}
+
+function inspectCompactSave(sram) {
+  if (!(sram instanceof Uint8Array) || sram.length !== 0x8000) {
+    throw Error('請選取 COMPACT 一代的 32 KiB SRAM 記錄檔。');
+  }
+  if (word(sram, 0x3cc9) !== SIGNATURE || word(sram, 0x7fe7) !== SIGNATURE ||
+      word(sram, 0x3ccb) !== word(sram, 0x7fe9) ||
+      word(sram, 0x7fe9) !== compactSaveChecksum(sram, 0x3ccd, 0x7fe9)) {
+    throw Error('COMPACT 記錄檔的原版簽章或整體校驗不符。');
+  }
+  const slots = SLOTS.filter(({start, signature}) => {
+    const marker = word(sram, signature);
+    if (marker === 0xffff) return false;
+    if (marker !== SIGNATURE || word(sram, signature + 2) !== compactSaveChecksum(sram, start, signature + 2)) {
+      throw Error('COMPACT 記錄欄位的原版校驗不符。');
+    }
+    return true;
+  });
+  if (!slots.length) throw Error('COMPACT 記錄檔沒有可讀取的遊戲進度。');
+  const tables = [LIVE_PARTS, ...slots.map(slot => slot.parts)];
+  for (const parts of tables) {
+    if (sram[parts] !== 0 || sram.subarray(parts + 1, parts + 20).some(count => count > 9)) {
+      throw Error('COMPACT 記錄檔含有超出原版範圍的強化零件數量。');
+    }
+  }
+  return {slots, missingParts: tables.some(parts => sram.subarray(parts + 1, parts + 20).includes(0)),
+    missingRewards: slots.some(slot => earnedCompactRewards(sram, slot).length)};
+}
+
+async function checkCompactSaveRom(sram, rom, manifest) {
+  return {save: inspectCompactSave(sram), rom: await inspectTypeRom(rom, manifest)};
+}
+
+async function prepareCompactSave(sram, rom, manifest, {fillParts = false, fillRewards = false} = {}) {
+  const pair = await checkCompactSaveRom(sram, rom, manifest);
+  if (fillParts && !pair.rom.unlimitedParts) throw Error('對應遊戲檔案未套用強化零件無限。');
+  if (fillRewards && !pair.rom.hiddenRewards) throw Error('對應遊戲檔案未套用新版隱藏機體。');
+  const output = sram.slice();
+  function seed(start) {
+    for (let id = 1; id < 20; id++) {
+      if (output[start + id] === 0) output[start + id] = 1;
+    }
+  }
+  if ((fillParts && pair.save.missingParts) || (fillRewards && pair.save.missingRewards)) {
+    if (fillParts) seed(LIVE_PARTS);
+    for (const slot of pair.save.slots) {
+      if (fillParts) seed(slot.parts);
+      if (fillRewards) for (const offset of earnedCompactRewards(sram, slot)) output[offset] = 1;
+      putWord(output, slot.signature + 2, compactSaveChecksum(output, slot.start, slot.signature + 2));
+    }
+    const checksum = compactSaveChecksum(output, 0x3ccd, 0x7fe9);
+    putWord(output, 0x3ccb, checksum);
+    putWord(output, 0x7fe9, checksum);
+  }
+  inspectCompactSave(output);
+  return output;
+}
+
+function connectCompactSaveMode(room, engine, manifest) {
+  const get = id => room.querySelector('#cmod-' + id);
+  const primary = get('file');
+  const romRow = primary.closest('.ix-tool-file, .cmod-file');
+  const compatRow = romRow.cloneNode(false);
+  const compatLabel = document.createElement('label');
+  compatLabel.htmlFor = 'cmod-compat';
+  compatLabel.textContent = '對應遊戲檔案';
+  const compatInput = document.createElement('input');
+  Object.assign(compatInput, {id: 'cmod-compat', type: 'file', accept: '.ws'});
+  const compatStatus = document.createElement('span');
+  compatStatus.setAttribute('role', 'status');
+  compatRow.append(compatLabel, compatInput, compatStatus);
+  compatRow.hidden = true;
+  romRow.after(compatRow);
+  primary.accept = '.ws,.srm,.sav';
+  const apply = get('apply');
+  const download = get('download');
+  const results = get('results');
+  const originalDownloadLabel = download.textContent;
+  const descriptions = new Map();
+  const message = {
+    spirit: '依對應 ROM 的精神消耗設定生效。',
+    free: '依對應 ROM 的改造費用設定生效。',
+    experience: '依對應 ROM 的倍率生效，保留既有經驗值。',
+    parts: '補齊未持有的強化零件，保留原有數量及裝備。',
+    hidden: '補發已過關且尚未登錄的指定隱藏機體，保留既有機體資料。',
+    type: '依對應 ROM 的精神 TYPE 設定生效。',
+  };
+  let handlingSave = false;
+  let currentSave = null;
+  let target = null;
+  let busy = false;
+  let revision = 0;
+  let outputUrl = '';
+  const choices = [get('parts-toggle'), get('hidden-toggle')];
+
+  function clearResult() {
+    results.hidden = true;
+    if (outputUrl) {
+      URL.revokeObjectURL(outputUrl);
+      outputUrl = '';
+      download.removeAttribute('href');
+    }
+  }
+
+  function refreshSave() {
+    if (!handlingSave) return false;
+    for (const box of room.querySelectorAll('[data-cmod-option], #cmod-type-toggle')) {
+      const id = box.dataset.cmodOption || 'type';
+      if (!(id in message)) continue;
+      const cell = box.closest('tr').cells[2];
+      if (!descriptions.has(box)) {
+        descriptions.set(box, [...cell.childNodes]);
+        if (!choices.includes(box)) box.checked = false;
+        cell.textContent = message[id];
+      }
+      const available = id === 'parts' && target?.rom.unlimitedParts && target?.save.missingParts ||
+        id === 'hidden' && target?.rom.hiddenRewards && target?.save.missingRewards;
+      box.disabled = busy || !available;
+      if (box.disabled && !busy) box.checked = false;
+    }
+    get('type-panel')?.setAttribute('hidden', '');
+    compatInput.disabled = busy || !currentSave;
+    get('all').disabled = get('none').disabled = busy || choices.every(box => box.disabled);
+    apply.disabled = busy || !target;
+    get('status').textContent = busy ? '正在處理，請稍候…' :
+      target ? '記錄檔與對應遊戲檔案核對成功。' : currentSave ? '請選取對應遊戲檔案。' : '請選取有效的記錄檔。';
+    return true;
+  }
+  globalThis.IxCompactSaveRefresh = refreshSave;
+
+  primary.addEventListener('change', async event => {
+    const file = primary.files[0];
+    const token = ++revision;
+    handlingSave = Boolean(file && (file.size === 0x8000 || /\.s(?:rm|av)$/i.test(file.name)));
+    currentSave = target = null;
+    busy = false;
+    compatRow.hidden = !handlingSave;
+    compatInput.value = '';
+    compatStatus.textContent = '尚未選取';
+    compatStatus.removeAttribute('title');
+    clearResult();
+    if (!handlingSave) {
+      for (const [box, nodes] of descriptions) {
+        box.disabled = false;
+        box.checked = false;
+        box.closest('tr').cells[2].replaceChildren(...nodes);
+      }
+      descriptions.clear();
+      for (const radio of room.querySelectorAll('[name="cmod-experience-rate"]')) radio.disabled = !get('experience-toggle').checked;
+      get('all').disabled = get('none').disabled = false;
+      download.textContent = originalDownloadLabel;
+      return;
+    }
+    event.stopImmediatePropagation();
+    const status = get('file-info');
+    get('error').textContent = '';
+    status.textContent = '核對中…';
+    refreshSave();
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (token !== revision) return;
+      engine.inspectCompactSave(bytes);
+      currentSave = {file, bytes};
+      status.textContent = 'COMPACT 記錄檔核對成功';
+    } catch (error) {
+      if (token !== revision) return;
+      status.textContent = '核對失敗';
+      get('error').textContent = error.message;
+    }
+    refreshSave();
+  }, true);
+
+  compatInput.addEventListener('change', async () => {
+    const token = ++revision;
+    const file = compatInput.files[0];
+    const saved = currentSave;
+    target = null;
+    get('error').textContent = '';
+    compatStatus.textContent = file ? '核對中…' : '尚未選取';
+    compatStatus.removeAttribute('title');
+    clearResult();
+    refreshSave();
+    if (!file || !saved) return;
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const info = await engine.checkCompactSaveRom(saved.bytes, bytes, manifest);
+      if (token !== revision) return;
+      target = {file, bytes, ...info};
+      get('parts-toggle').checked = info.rom.unlimitedParts && info.save.missingParts;
+      get('hidden-toggle').checked = info.rom.hiddenRewards && info.save.missingRewards;
+      const mods = [];
+      if (info.rom.unlimitedParts) mods.push('強化零件無限');
+      if (info.rom.experienceMultiplier) mods.push('經驗 ' + info.rom.experienceMultiplier + ' 倍');
+      if (info.rom.hiddenRewards) mods.push('隱藏機體');
+      else if (info.rom.legacyHiddenRewards) mods.push('舊版隱藏機體');
+      compatStatus.textContent = '核對成功';
+      compatStatus.title = 'COMPACT 黑白日版' + (mods.length ? '（' + mods.join('、') + '）' : '');
+    } catch {
+      if (token !== revision) return;
+      compatStatus.textContent = '核對失敗';
+      get('error').textContent = '對應遊戲檔案版本、校驗或補丁內容不符。';
+    }
+    refreshSave();
+  });
+
+  for (const id of ['all', 'none']) {
+    get(id).addEventListener('click', event => {
+      if (!handlingSave) return;
+      event.stopImmediatePropagation();
+      for (const box of choices) if (!box.disabled) box.checked = id === 'all';
+      clearResult();
+    }, true);
+  }
+  for (const box of choices) box.addEventListener('change', () => {
+    if (handlingSave) clearResult();
+  });
+  apply.addEventListener('click', async event => {
+    if (!handlingSave) return;
+    event.stopImmediatePropagation();
+    if (!target || busy) return;
+    const token = revision;
+    const fillParts = get('parts-toggle').checked;
+    const fillRewards = get('hidden-toggle').checked;
+    busy = true;
+    get('error').textContent = '';
+    clearResult();
+    refreshSave();
+    try {
+      const output = await engine.prepareCompactSave(currentSave.bytes, target.bytes, manifest, {fillParts, fillRewards});
+      if (token !== revision) return;
+      outputUrl = URL.createObjectURL(new Blob([output]));
+      const suffix = currentSave.file.name.match(/\.sav$/i) ? '.sav' : '.srm';
+      download.download = target.file.name.replace(/\.ws$/i, '') + suffix;
+      download.href = outputUrl;
+      download.textContent = '下載記錄檔';
+      const changes = [fillParts && message.parts, fillRewards && message.hidden].filter(Boolean);
+      globalThis.IxDownloads?.report(download, changes.join('\n') || '原有記錄資料完整保留。');
+      results.hidden = false;
+      globalThis.IxDownloads?.show(results);
+    } catch (error) {
+      if (token === revision) get('error').textContent = error.message;
+    } finally {
+      if (token === revision) {
+        busy = false;
+        refreshSave();
+        if (!results.hidden) get('status').textContent = '記錄檔處理完成。';
+      }
+    }
+  }, true);
+}
+
+globalThis.IxCompactTypeEngine={inspectTypeRom,applyTypeSettings,applyUnlimitedParts,applyHiddenRewards,restoreOriginalRewards,applyExperienceBoost,EXPERIENCE_MULTIPLIERS,inspectCompactSave,checkCompactSaveRom,prepareCompactSave};
 globalThis.IxCompactTypeManifest={"format":"compact1-spirit-type-v1","baseSha256":"e060ed3db1f14f98c829c938485aee6a79999b1e948a2b4b719f6565099eb2f6","romSize":2097152,"people":[{"id":0,"name":"兜甲児","record":0,"runtimeIndex":1},{"id":1,"name":"ボス","record":4,"runtimeIndex":5},{"id":2,"name":"弓さやか","record":5,"runtimeIndex":6},{"id":3,"name":"剣鉄也","record":7,"runtimeIndex":8},{"id":4,"name":"炎ジュン","record":8,"runtimeIndex":9},{"id":5,"name":"人工知能（ミネルバX）","record":165,"runtimeIndex":166},{"id":6,"name":"藤原忍","record":10,"runtimeIndex":11},{"id":7,"name":"結城沙羅","record":11,"runtimeIndex":12},{"id":8,"name":"式部雅人","record":12,"runtimeIndex":13},{"id":9,"name":"司馬亮","record":13,"runtimeIndex":14},{"id":10,"name":"車弁慶","record":14,"runtimeIndex":15},{"id":11,"name":"早乙女ミチル","record":15,"runtimeIndex":16},{"id":12,"name":"ジャック＝キング","record":16,"runtimeIndex":17},{"id":13,"name":"神隼人","record":17,"runtimeIndex":18},{"id":14,"name":"流竜馬","record":18,"runtimeIndex":19},{"id":15,"name":"メリー＝キング","record":19,"runtimeIndex":20},{"id":16,"name":"胡蝶鬼","record":20,"runtimeIndex":21},{"id":17,"name":"鉄甲鬼","record":21,"runtimeIndex":22},{"id":18,"name":"アイザム","record":144,"runtimeIndex":145},{"id":19,"name":"和泉ナナ","record":145,"runtimeIndex":146},{"id":20,"name":"夕月京四郎","record":23,"runtimeIndex":24},{"id":21,"name":"リヒテル","record":24,"runtimeIndex":25},{"id":22,"name":"竜崎一矢","record":25,"runtimeIndex":26},{"id":23,"name":"神宮寺力","record":27,"runtimeIndex":28},{"id":24,"name":"ひびき洸","record":28,"runtimeIndex":29},{"id":25,"name":"ギャリソン時田","record":29,"runtimeIndex":30},{"id":26,"name":"三条レイカ","record":148,"runtimeIndex":149},{"id":27,"name":"破嵐万丈","record":32,"runtimeIndex":33},{"id":28,"name":"ビューティフル＝タチバナ","record":149,"runtimeIndex":150},{"id":29,"name":"ララァ＝スン","record":38,"runtimeIndex":39},{"id":30,"name":"エマ＝シーン","record":41,"runtimeIndex":42},{"id":31,"name":"カミーユ＝ビダン","record":44,"runtimeIndex":45},{"id":32,"name":"クワトロ＝バジーナ","record":45,"runtimeIndex":46},{"id":33,"name":"ファ＝ユイリィ","record":54,"runtimeIndex":55},{"id":34,"name":"フォウ＝ムラサメ","record":161,"runtimeIndex":162},{"id":35,"name":"ロザミア＝バダム","record":162,"runtimeIndex":163},{"id":36,"name":"エルピー＝プル","record":62,"runtimeIndex":63},{"id":37,"name":"ジュドー＝アーシタ","record":65,"runtimeIndex":66},{"id":38,"name":"プルツー","record":66,"runtimeIndex":67},{"id":39,"name":"リィナ＝アーシタ","record":159,"runtimeIndex":160},{"id":40,"name":"ルー＝ルカ","record":69,"runtimeIndex":70},{"id":41,"name":"クリスチーナ＝マッケンジー","record":70,"runtimeIndex":71},{"id":42,"name":"バーナード＝ワイズマン","record":71,"runtimeIndex":72},{"id":43,"name":"アナベル＝ガトー","record":72,"runtimeIndex":73},{"id":44,"name":"コウ＝ウラキ","record":74,"runtimeIndex":75},{"id":45,"name":"サウス＝バニング","record":75,"runtimeIndex":76},{"id":46,"name":"アムロ＝レイ","record":33,"runtimeIndex":34},{"id":47,"name":"クェス＝パラヤ","record":79,"runtimeIndex":80},{"id":48,"name":"チェーン＝アギ","record":82,"runtimeIndex":83},{"id":49,"name":"ブライト＝ノア","record":36,"runtimeIndex":37},{"id":50,"name":"シーブック＝アノー","record":85,"runtimeIndex":86},{"id":51,"name":"セシリー＝フェアチャイルド","record":86,"runtimeIndex":87},{"id":52,"name":"カトル＝ラバーバ＝ウイナー","record":87,"runtimeIndex":88},{"id":53,"name":"ゼクス＝マーキス","record":88,"runtimeIndex":89},{"id":54,"name":"張五飛","record":89,"runtimeIndex":90},{"id":55,"name":"デュオ＝マックスウェル","record":90,"runtimeIndex":91},{"id":56,"name":"トロワ＝バートン","record":93,"runtimeIndex":94},{"id":57,"name":"ヒイロ＝ユイ","record":94,"runtimeIndex":95},{"id":58,"name":"ルクレツィア＝ノイン","record":96,"runtimeIndex":97},{"id":59,"name":"エル＝フィノ","record":155,"runtimeIndex":156},{"id":60,"name":"ショウ＝ザマ","record":104,"runtimeIndex":105},{"id":61,"name":"チャム＝ファウ","record":108,"runtimeIndex":109},{"id":62,"name":"トッド＝ギネス","record":109,"runtimeIndex":110},{"id":63,"name":"ニー＝ギブン","record":111,"runtimeIndex":112},{"id":64,"name":"ベル＝アール","record":156,"runtimeIndex":157},{"id":65,"name":"マーベル＝フローズン","record":117,"runtimeIndex":118},{"id":66,"name":"リムル＝ルフト","record":157,"runtimeIndex":158},{"id":67,"name":"ガウ＝ハ＝レッシィ","record":122,"runtimeIndex":123},{"id":68,"name":"ギャブレット＝ギャブレー","record":123,"runtimeIndex":124},{"id":69,"name":"クワサン＝オリビー","record":158,"runtimeIndex":159},{"id":70,"name":"ダバ＝マイロード","record":125,"runtimeIndex":126},{"id":71,"name":"ハッシャ＝モッシャ","record":128,"runtimeIndex":129},{"id":72,"name":"ファンネリア＝アム","record":129,"runtimeIndex":130},{"id":73,"name":"フル＝フラット","record":130,"runtimeIndex":131},{"id":74,"name":"ミラウー＝キャオ","record":135,"runtimeIndex":136},{"id":75,"name":"リリス＝ファウ","record":137,"runtimeIndex":138}],"existingPatches":[{"offset":1572096,"before":"000101050a0f0f1414191e1e1e1e23282828282828325a323c5046465a6464","after":"00010101010101010101010101010101010101010101010101010101010101"},{"offset":1927822,"before":"c8c8c8c8c8c8c8c8c8c80a0a0a0a0a141414141405050505050a0a0a0a0f646464646496969696c80a0a0a0a0a1414141414","after":"0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},{"offset":1928588,"before":"d007a00f7017401f10275046204ea8613075b888e803dc05dc05d007d00788131027983a204e30758813401f1027e02e983a204ec05d606d007d8890b80b8813401f1027983ad85978693075007de880e803dc05dc05d007d00788131027102710271027","after":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},{"offset":1929452,"before":"d007a00f7017401f1027b0369065b888409cc8afa00f401fe02e803e204ec05d7094c8afd8d6e8fd88131027983a204ea861b88850c360ea7011803832324b4b4b4b4b4b646432324b4b4b4b6464649632324b4b646464649696","after":"000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"},{"offset":1931584,"before":"c800900158022003e803b004780540060807d0070a141e2832465a6e8296","after":"f401e803dc05d007c409b80bac0da00f9411881314283c5064788ca0b4c8"},{"offset":2044220,"before":"6400c8002c019001f4018a022003b6034c04140505000a000f001400190023002d003700410050000a0014001e002800320046005a006e0082009600","after":"f401e803dc05d007c409b80bac0da00f94118813320064009600c800fa002c015e019001c201f401320064009600c800fa002c015e019001c201f401"},{"offset":2076433,"before":"6400c8005e01f4018a022003b6034c041405dc056400c8005e01f4018a022003e803b0047805a4066400c8005e01f401bc0284034c04140540066c07c800900158022003e803b00414057805dc05","after":"f401e803dc05d007c409b80bac0da00f94118813f401e803dc05d007c409b80bac0da00f94118813f401e803dc05d007c409b80bac0da00f94118813f401e803dc05d007c409b80bac0da00f9411"}]};
 (() => {
   'use strict';
@@ -443,6 +793,7 @@ globalThis.IxCompactTypeManifest={"format":"compact1-spirit-type-v1","baseSha256
   globalThis.IxCompactRewardsApply=bytes=>engine.applyHiddenRewards(bytes,manifest);
   globalThis.IxCompactPartsSelected=()=>partsToggle.checked;
   globalThis.IxCompactPartsApply=bytes=>engine.applyUnlimitedParts(bytes,manifest);
+  connectCompactSaveMode(room,engine,manifest);
   document.addEventListener('ix-compact-type-auth',event=>{
     if(event.detail){mount();readCloud().catch(e=>setStatus(e.message));}
     else unmount();
