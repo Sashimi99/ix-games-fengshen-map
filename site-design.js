@@ -16,7 +16,7 @@
     const update = () => {
       for (const block of guide.querySelectorAll('.guide-highlight.persuade')) {
         const text = block.textContent.normalize('NFKC').trim();
-        block.toggleAttribute('data-ix-no-persuasion', /^說得\s*:\s*無[。.．]?$/.test(text));
+        block.toggleAttribute('data-ix-no-persuasion', /^(?:說得\s*:\s*)?無[。.]?$/.test(text));
       }
     };
     update();

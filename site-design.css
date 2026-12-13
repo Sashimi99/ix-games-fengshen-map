@@ -35,10 +35,13 @@ body > header{background:#f3f6f9;padding:0}
 @media(max-width:700px) {.ix-room-head > h1{font-size:22px}}
 
 #guide-room .guide-highlight.persuade{
-  background-color:#FFF1EA;border-left-color:#E67E45;color:#A64B1A
+  background-color:#FFD65C;border-left-color:#C99500;color:#000000;font-weight:700
 }
-#guide-room .guide-highlight.persuade[data-ix-no-persuasion]{
-  background-color:#F3F8F8;border-left-color:#BFD7D7;color:#36505A
+#guide-room :is(.guide-highlight.persuade[data-ix-no-persuasion],.guide-notice){
+  background-color:#F3F8F8;border-left-color:#BFD7D7;color:#36505A;font-weight:500
+}
+#guide-room .guide-highlight.special{
+  background-color:#F1EFF6;border-left-color:#B8B0C9;color:#625B73;font-weight:600
 }
 
 :is(#game-drawer .room-button,#room.ix-sidebar-link){
